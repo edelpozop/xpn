@@ -60,6 +60,7 @@ extern "C" {
 #define XPN_SERVER_OPENDIR_DIR     23
 #define XPN_SERVER_READDIR_DIR     24
 #define XPN_SERVER_CLOSEDIR_DIR    25
+#define XPN_SERVER_REWINDDIR_DIR   26
 
 // FS Operations
 #define XPN_SERVER_STATFS_DIR 60
@@ -235,6 +236,7 @@ struct st_xpn_server_msg
         struct st_xpn_server_path_flags op_opendir;
         struct st_xpn_server_readdir op_readdir;
         struct st_xpn_server_close op_closedir;
+        struct st_xpn_server_readdir op_rewinddir;
         struct st_xpn_server_path op_rmdir;
 
         struct st_xpn_server_path op_read_mdata;
@@ -284,6 +286,8 @@ static inline const char* xpn_server_op2string(int op_code)
             return "READDIR";
         case XPN_SERVER_CLOSEDIR_DIR:
             return "CLOSEDIR";
+        case XPN_SERVER_REWINDDIR_DIR:
+            return "REWINDDIR";
             // FS Operations
         case XPN_SERVER_STATFS_DIR:
             return "STATFS";

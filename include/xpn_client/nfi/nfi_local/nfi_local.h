@@ -80,6 +80,7 @@ int nfi_local_mkdir(struct nfi_server* server, char* url, mode_t mode, struct nf
 int nfi_local_opendir(struct nfi_server* server, char* url, struct nfi_fhandle* fho);
 int nfi_local_readdir(struct nfi_server* server, struct nfi_fhandle* fhd, struct dirent* entry);
 int nfi_local_closedir(struct nfi_server* server, struct nfi_fhandle* fh);
+int nfi_local_rewinddir(struct nfi_server* server, struct nfi_fhandle* fh);
 int nfi_local_rmdir(struct nfi_server* server, char* url);
 
 int nfi_local_statfs(struct nfi_server* server, struct nfi_info* inf);

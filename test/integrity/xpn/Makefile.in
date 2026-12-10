@@ -16,7 +16,7 @@
 # Rules
 #
 
-all:  open-write-close open-read-close creat-close-unlink open-unlink unlink rename rename2 mkdir mkdir2 rmdir rmdir2 
+all:  open-write-close open-read-close creat-close-unlink open-unlink unlink rename rename2 mkdir mkdir2 rmdir rmdir2 dir-ops
 
 open-write-close: open-write-close.o
 	$(CC)  -o open-write-close open-write-close.o $(MYLIBPATH) $(LIBRARIES)
@@ -51,9 +51,12 @@ rmdir: rmdir.o
 rmdir2: rmdir2.o
 	$(CC)  -o rmdir2  rmdir2.o  $(MYLIBPATH) $(LIBRARIES)
 
+dir-ops: dir-ops.o ../../../src/xpn_client/libxpn.a
+	$(CC)  -o dir-ops  dir-ops.o  $(MYLIBPATH) $(LIBRARIES)
+
 %.o: %.c
 	$(CC) $(CFLAGS)  $(MYFLAGS) $(MYHEADER) -c $< -o $@
 
 clean:
 	rm -f ./*.o
-	rm -f ./open-write-close ./open-read-close ./creat-close-unlink ./open-unlink ./unlink ./rename ./rename2 ./mkdir ./mkdir2 ./rmdir ./rmdir2
+	rm -f ./open-write-close ./open-read-close ./creat-close-unlink ./open-unlink ./unlink ./rename ./rename2 ./mkdir ./mkdir2 ./rmdir ./rmdir2 ./dir-ops

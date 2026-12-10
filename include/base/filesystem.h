@@ -73,6 +73,7 @@ int filesystem_mkpath(char* pathname);
 DIR* filesystem_opendir(char* name);
 long filesystem_telldir(DIR* dirp);
 void filesystem_seekdir(DIR* dirp, long loc);
+void filesystem_rewinddir(DIR* dirp);
 struct dirent* filesystem_readdir(DIR* dirp);
 int filesystem_closedir(DIR* dirp);
 

@@ -128,6 +128,7 @@ int nfi_nfs_init(char* url, struct nfi_server* serv, __attribute__((__unused__))
         fprintf(stderr, "nfi_nfs_init: serv->ops is null. Can't reserve memory\n");
         return -1;
     }
+    bzero(serv->ops, sizeof(struct nfi_ops));
 
     serv->ops->nfi_reconnect = nfi_nfs_reconnect;
     serv->ops->nfi_disconnect = nfi_nfs_disconnect;

@@ -59,6 +59,8 @@ void xpn_server_op_readdir(xpn_server_param_st* params, void* comm, struct st_xp
                            int tag_client_id);
 void xpn_server_op_closedir(xpn_server_param_st* params, void* comm, struct st_xpn_server_msg* head, int rank_client_id,
                             int tag_client_id);
+void xpn_server_op_rewinddir(xpn_server_param_st* params, void* comm, struct st_xpn_server_msg* head,
+                             int rank_client_id, int tag_client_id);
 void xpn_server_op_rmdir(xpn_server_param_st* params, void* comm, struct st_xpn_server_msg* head, int rank_client_id,
                          int tag_client_id);
 void xpn_server_op_rmdir_async(xpn_server_param_st* params, void* comm, struct st_xpn_server_msg* head,
@@ -202,6 +204,14 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
                                             th->tag_client_id);
             if (ret != -1) {
                 xpn_server_op_closedir(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
+            }
+            break;
+        case XPN_SERVER_REWINDDIR_DIR:
+            ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_rewinddir),
+                                            sizeof(head.u_st_xpn_server_msg.op_rewinddir), th->rank_client_id,
+                                            th->tag_client_id);
+            if (ret != -1) {
+                xpn_server_op_rewinddir(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
         case XPN_SERVER_RMDIR_DIR:
@@ -921,31 +931,34 @@ void xpn_server_op_readdir(xpn_server_param_st* params, void* comm, struct st_xp
         }
     }
     else {
-        s = filesystem_opendir(full_path);
-        ret_entry.status.server_errno = errno;
-        ret_entry.status.ret = (s == NULL) ? -1 : 0;
-
-        if (ret_entry.status.ret != -1) {
-            filesystem_seekdir(s, head->u_st_xpn_server_msg.op_readdir.telldir);
-        }
-
-        // reset errno
-        errno = 0;
+        ret = NULL;
         ret_entry.end = 0;
-        ret_entry.status.ret = 0;
+        ret_entry.telldir = head->u_st_xpn_server_msg.op_readdir.telldir;
 
-        ret = filesystem_readdir(s);
-        ret_entry.status.server_errno = errno;
-        ret_entry.status.ret = (errno != 0) ? -1 : 0;
-
-        // set result to send back
-        if (ret != NULL) {
-            ret_entry.end = 1;
-            ret_entry.ret = *ret;
+        errno = 0;
+        s = filesystem_opendir(full_path);
+        if (s == NULL) {
+            ret_entry.status.ret = -1;
+            ret_entry.status.server_errno = errno;
         }
+        else {
+            filesystem_seekdir(s, head->u_st_xpn_server_msg.op_readdir.telldir);
 
-        ret_entry.telldir = filesystem_telldir(s);
-        ret_entry.status.ret = filesystem_closedir(s);
+            // reset errno
+            errno = 0;
+            ret = filesystem_readdir(s);
+            ret_entry.status.server_errno = errno;
+            ret_entry.status.ret = ((ret == NULL) && (errno != 0)) ? -1 : 0;
+
+            // set result to send back
+            if (ret != NULL) {
+                ret_entry.end = 1;
+                ret_entry.ret = *ret;
+            }
+
+            ret_entry.telldir = filesystem_telldir(s);
+            filesystem_closedir(s);
+        }
     }
 
     debug_info("[Server=%d] [XPN_SERVER_OPS] [xpn_server_op_readdir] << End - readdir(%p)=%p\n", params->rank, s, ret);
@@ -976,6 +989,58 @@ void xpn_server_op_closedir(xpn_server_param_st* params, void* comm, struct st_x
 
     debug_info("[Server=%d] [XPN_SERVER_OPS] [xpn_server_op_closedir] << End - closedir(%d)=%d\n", params->rank,
                head->u_st_xpn_server_msg.op_closedir.dir, status.ret);
+
+    // send back the status
+    xpn_server_comm_write_data(params->server_type, comm, (char*)&status, sizeof(struct st_xpn_server_status),
+                               rank_client_id, tag_client_id);
+}
+
+void xpn_server_op_rewinddir(xpn_server_param_st* params, void* comm, struct st_xpn_server_msg* head,
+                             int rank_client_id, int tag_client_id)
+{
+    struct st_xpn_server_status status;
+    DIR* s;
+
+    // check params...
+    if ((NULL == head) || (NULL == params)) {
+        printf("[Server=%d] [XPN_SERVER_OPS] [xpn_server_op_rewinddir] ERROR: NULL arguments\n", -1);
+        return;
+    }
+
+    // read full-path
+    char full_path[PATH_MAX];
+    int path_len = head->u_st_xpn_server_msg.op_rewinddir.path_len;
+    char* path_msg = head->u_st_xpn_server_msg.op_rewinddir.path;
+    xpn_server_read_path(params->server_type, comm, full_path, PATH_MAX, path_msg, path_len, rank_client_id,
+                         tag_client_id);
+
+    // do operation
+    debug_info("[Server=%d] [XPN_SERVER_OPS] [xpn_server_op_rewinddir] >> Begin - rewinddir(%s)\n", params->rank,
+               full_path);
+
+    errno = 0;
+    if (head->u_st_xpn_server_msg.op_rewinddir.xpn_session == 1) {
+        // with session: rewind the DIR kept open since opendir
+        s = (DIR*)(uintptr_t)head->u_st_xpn_server_msg.op_rewinddir.dir;
+        filesystem_rewinddir(s);
+        status.ret = (s == NULL) ? -1 : 0;
+    }
+    else {
+        // without session: send back the position of the first entry,
+        // the client uses it as the telldir of the next readdir
+        s = filesystem_opendir(full_path);
+        if (s == NULL) {
+            status.ret = -1;
+        }
+        else {
+            status.ret = filesystem_telldir(s);
+            filesystem_closedir(s);
+        }
+    }
+    status.server_errno = errno;
+
+    debug_info("[Server=%d] [XPN_SERVER_OPS] [xpn_server_op_rewinddir] << End - rewinddir(%s)=%d\n", params->rank,
+               full_path, status.ret);
 
     // send back the status
     xpn_server_comm_write_data(params->server_type, comm, (char*)&status, sizeof(struct st_xpn_server_status),
@@ -1015,27 +1080,34 @@ void xpn_server_op_rmdir(xpn_server_param_st* params, void* comm, struct st_xpn_
                                rank_client_id, tag_client_id);
 }
 
-void xpn_server_op_rmdir_async(__attribute__((__unused__)) xpn_server_param_st* params,
-                               __attribute__((__unused__)) void* comm, struct st_xpn_server_msg* head,
-                               __attribute__((__unused__)) int rank_client_id,
-                               __attribute__((__unused__)) int tag_client_id)
+void xpn_server_op_rmdir_async(xpn_server_param_st* params, void* comm, struct st_xpn_server_msg* head,
+                               int rank_client_id, int tag_client_id)
 {
+    int ret;
+
     // check params...
     if ((NULL == head) || (NULL == params)) {
         printf("[Server=%d] [XPN_SERVER_OPS] [xpn_server_op_rmdir_async] ERROR: NULL arguments\n", -1);
         return;
     }
 
+    // read full-path (paths longer than XPN_PATH_MAX come in a second message)
+    char full_path[PATH_MAX];
+    int path_len = head->u_st_xpn_server_msg.op_rmdir.path_len;
+    char* path_msg = head->u_st_xpn_server_msg.op_rmdir.path;
+    xpn_server_read_path(params->server_type, comm, full_path, PATH_MAX, path_msg, path_len, rank_client_id,
+                         tag_client_id);
+
     // do operation
     debug_info("[Server=%d] [XPN_SERVER_OPS] [xpn_server_op_rmdir_async] >> Begin - rmdir(%s)\n", params->rank,
-               head->u_st_xpn_server_msg.op_rmdir.path);
+               full_path);
 
     errno = 0;
-    filesystem_rmdir(head->u_st_xpn_server_msg.op_rmdir.path);
-    // TODO: full_path needed ???
+    ret = filesystem_rmdir(full_path);
 
     debug_info("[Server=%d] [XPN_SERVER_OPS] [xpn_server_op_rmdir_async] << End - rmdir(%s)=%d\n", params->rank,
-               head->u_st_xpn_server_msg.op_rmdir.path, 0);
+               full_path, ret);
+    (void)ret;
 }
 
 void xpn_server_op_read_mdata(xpn_server_param_st* params, void* comm, struct st_xpn_server_msg* head,

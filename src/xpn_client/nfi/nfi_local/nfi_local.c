@@ -167,6 +167,7 @@ int nfi_local_init(char* url, struct nfi_server* serv, __attribute__((__unused__
     serv->ops->nfi_mkdir = nfi_local_mkdir;
     serv->ops->nfi_readdir = nfi_local_readdir;
     serv->ops->nfi_closedir = nfi_local_closedir;
+    serv->ops->nfi_rewinddir = nfi_local_rewinddir;
     serv->ops->nfi_rmdir = nfi_local_rmdir;
 
     serv->ops->nfi_statfs = nfi_local_statfs;
@@ -908,23 +909,47 @@ int nfi_local_readdir(struct nfi_server* serv, struct nfi_fhandle* fh, struct di
     memset(entry, 0, sizeof(struct dirent));
 
     debug_info("[SERV_ID=%d] [NFI_LOCAL] [nfi_local_readdir] nfi_local_readdir(%s)\n", serv->id, fh_aux->path);
+
+    // with session (stateful): only readdir on the DIR kept open since opendir
+    if (serv->xpn_session_dir == 1) {
+        NULL_RET_ERR(fh_aux->dir, EBADF);
+        errno = 0;
+        ent = filesystem_readdir(fh_aux->dir);
+        if (ent == NULL) {
+            return -1;  // end of directory (errno == 0) or error
+        }
+        memcpy(entry, ent, sizeof(struct dirent));
+        debug_info("[SERV_ID=%d] [NFI_LOCAL] [nfi_local_readdir] >> End\n", serv->id);
+        return 0;
+    }
+
+    // without session (stateless): opendir + seekdir + readdir + telldir + closedir
     s = filesystem_opendir(fh_aux->path);
+    if (s == NULL) {
+        debug_error("[SERV_ID=%d] [NFI_LOCAL] [nfi_local_readdir] ERROR: opendir fails to open '%s' in server %s.\n",
+                    serv->id, fh_aux->path, serv->server);
+        return -1;
+    }
 
     filesystem_seekdir(s, fh_aux->telldir);
     // Reset errno
     errno = 0;
     ent = filesystem_readdir(s);
     if (ent == NULL) {
-        debug_error(
-            "[SERV_ID=%d] [NFI_LOCAL] [nfi_local_readdir] ERROR: real_posix_readdir fails to open '%s' in server %s.\n",
-            serv->id, fh_aux->path, serv->server);
+        // end of directory (errno == 0) or error: in both cases the DIR must be closed
+        int err = errno;
+        debug_info("[SERV_ID=%d] [NFI_LOCAL] [nfi_local_readdir] no more entries in '%s' (errno=%d)\n", serv->id,
+                   fh_aux->path, err);
+        filesystem_closedir(s);
+        errno = err;
         return -1;
     }
     fh_aux->telldir = filesystem_telldir(s);
 
-    filesystem_closedir(s);
-
+    // copy the entry before closedir frees the memory it points to
     memcpy(entry, ent, sizeof(struct dirent));
+
+    filesystem_closedir(s);
 
     debug_info("[SERV_ID=%d] [NFI_LOCAL] [nfi_local_readdir] nfi_local_readdir(%p)=%p\n", serv->id, fh_aux->path,
                entry);
@@ -965,6 +990,50 @@ int nfi_local_closedir(__attribute__((__unused__)) struct nfi_server* serv,
         // Without sesion close do nothing
         return 0;
     }
+}
+
+int nfi_local_rewinddir(struct nfi_server* serv, struct nfi_fhandle* fh)
+{
+    struct nfi_local_fhandle* fh_aux;
+    DIR* s;
+
+    // Check arguments...
+    NULL_RET_ERR(serv, EINVAL);
+    NULL_RET_ERR(fh, EINVAL);
+    NULL_RET_ERR(fh->priv_fh, EINVAL);
+    if (fh->type != NFIDIR) {
+        errno = ENOTDIR;
+        return -1;
+    }
+    nfi_local_keep_connected(serv);
+    NULL_RET_ERR(serv->private_info, EINVAL);
+
+    debug_info("[SERV_ID=%d] [NFI_LOCAL] [nfi_local_rewinddir] >> Begin\n", serv->id);
+
+    // private_info file handle
+    fh_aux = (struct nfi_local_fhandle*)fh->priv_fh;
+
+    if (serv->xpn_session_dir == 1) {
+        // with session (stateful): rewind the DIR kept open since opendir
+        NULL_RET_ERR(fh_aux->dir, EBADF);
+        filesystem_rewinddir(fh_aux->dir);
+    }
+    else {
+        // without session (stateless): readdir reopens the directory and seeks to fh_aux->telldir,
+        // so rewinding is going back to the position of the first entry
+        s = filesystem_opendir(fh_aux->path);
+        if (s == NULL) {
+            debug_error("[SERV_ID=%d] [NFI_LOCAL] [nfi_local_rewinddir] ERROR: opendir fails to open '%s'.\n",
+                        serv->id, fh_aux->path);
+            return -1;
+        }
+        fh_aux->telldir = filesystem_telldir(s);
+        filesystem_closedir(s);
+    }
+
+    debug_info("[SERV_ID=%d] [NFI_LOCAL] [nfi_local_rewinddir] >> End\n", serv->id);
+
+    return 0;
 }
 
 int nfi_local_rmdir(struct nfi_server* serv, char* url)

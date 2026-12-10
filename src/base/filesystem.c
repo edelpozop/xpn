@@ -45,6 +45,7 @@ int (*fs_low_rename)(const char*, const char*) = rename;
 DIR* (*fs_low_opendir)(const char*) = opendir;
 long (*fs_low_telldir)(DIR*) = telldir;
 void (*fs_low_seekdir)(DIR*, long) = seekdir;
+void (*fs_low_rewinddir)(DIR*) = rewinddir;
 struct dirent* (*fs_low_readdir)(DIR*) = readdir;
 int (*fs_low_closedir)(DIR*) = closedir;
 
@@ -168,6 +169,7 @@ int filesystem_low_set(void* new_rtld)
     fs_low_opendir = (DIR * (*)(const char*)) dlsym(DLSYM_RTLD, "opendir");
     fs_low_telldir = (long (*)(DIR*))dlsym(DLSYM_RTLD, "telldir");
     fs_low_seekdir = (void (*)(DIR*, long))dlsym(DLSYM_RTLD, "seekdir");
+    fs_low_rewinddir = (void (*)(DIR*))dlsym(DLSYM_RTLD, "rewinddir");
     fs_low_readdir = (struct dirent * (*)(DIR*)) dlsym(DLSYM_RTLD, "readdir");
     fs_low_closedir = (int (*)(DIR*))dlsym(DLSYM_RTLD, "closedir");
 
@@ -575,6 +577,22 @@ void filesystem_seekdir(DIR* dirp, long loc)
     }
 
     fs_low_seekdir(dirp, loc);
+
+    DEBUG_END();
+}
+
+void filesystem_rewinddir(DIR* dirp)
+{
+    DEBUG_BEGIN();
+
+    // Check params
+    if (NULL == dirp) {
+        debug_warning("[FILE_POSIX]: dirp is NULL\n");
+        errno = EBADF;
+        return;
+    }
+
+    fs_low_rewinddir(dirp);
 
     DEBUG_END();
 }

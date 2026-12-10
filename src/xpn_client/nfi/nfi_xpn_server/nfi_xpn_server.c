@@ -117,6 +117,11 @@ int nfi_write_operation(struct nfi_xpn_server* params, struct st_xpn_server_msg*
             ret = nfi_xpn_server_comm_write_data(params, (char*)&(head->u_st_xpn_server_msg.op_closedir),
                                                  sizeof(head->u_st_xpn_server_msg.op_closedir));
             break;
+        case XPN_SERVER_REWINDDIR_DIR:
+            debug_info("[NFI_XPN] [nfi_write_operation] REWINDDIR operation\n");
+            ret = nfi_xpn_server_comm_write_data(params, (char*)&(head->u_st_xpn_server_msg.op_rewinddir),
+                                                 sizeof(head->u_st_xpn_server_msg.op_rewinddir));
+            break;
         case XPN_SERVER_RMDIR_DIR:
             debug_info("[NFI_XPN] [nfi_write_operation] RMDIR operation\n");
             ret = nfi_xpn_server_comm_write_data(params, (char*)&(head->u_st_xpn_server_msg.op_rmdir),
@@ -307,6 +312,7 @@ int nfi_xpn_server_init(char* url, struct nfi_server* serv, int server_type)
     serv->ops->nfi_mkdir = nfi_xpn_server_mkdir;
     serv->ops->nfi_readdir = nfi_xpn_server_readdir;
     serv->ops->nfi_closedir = nfi_xpn_server_closedir;
+    serv->ops->nfi_rewinddir = nfi_xpn_server_rewinddir;
     serv->ops->nfi_rmdir = nfi_xpn_server_rmdir;
 
     serv->ops->nfi_statfs = nfi_xpn_server_statfs;
@@ -1883,6 +1889,101 @@ int nfi_xpn_server_closedir(struct nfi_server* serv, struct nfi_fhandle* fh)
     }
 
     return status.ret;
+}
+
+int nfi_xpn_server_rewinddir(struct nfi_server* serv, struct nfi_fhandle* fh)
+{
+    int ret;
+    struct nfi_xpn_server* server_aux;
+    struct nfi_xpn_server_fhandle* fh_aux;
+    struct st_xpn_server_msg msg;
+    struct st_xpn_server_status status;
+
+    // Check arguments...
+    NULL_RET_ERR(serv, EINVAL);
+    NULL_RET_ERR(fh, EINVAL);
+    NULL_RET_ERR(fh->priv_fh, EINVAL);
+    nfi_xpn_server_keep_connected(serv);
+    NULL_RET_ERR(serv->private_info, EINVAL);
+
+    debug_info("[SERV_ID=%d] [NFI_XPN] [nfi_xpn_server_rewinddir] >> Begin\n", serv->id);
+
+    // check file type
+    if (fh->type != NFIDIR) {
+        errno = ENOTDIR;
+        if (serv->keep_connected == 0) {
+            nfi_xpn_server_disconnect(serv);
+        }
+        return -1;
+    }
+
+    // private_info...
+    server_aux = (struct nfi_xpn_server*)serv->private_info;
+    fh_aux = (struct nfi_xpn_server_fhandle*)fh->priv_fh;
+
+    debug_info("[SERV_ID=%d] [NFI_XPN] [nfi_xpn_server_rewinddir] nfi_xpn_server_rewinddir(%s)\n", serv->id,
+               fh_aux->path);
+
+    int dir_len = strlen(fh_aux->path);
+    msg.u_st_xpn_server_msg.op_rewinddir.path_len = dir_len;
+    bzero(msg.u_st_xpn_server_msg.op_rewinddir.path, XPN_PATH_MAX);
+
+    if (dir_len < XPN_PATH_MAX) {
+        memccpy(msg.u_st_xpn_server_msg.op_rewinddir.path, fh_aux->path, 0, dir_len);
+    }
+    else {
+        memccpy(msg.u_st_xpn_server_msg.op_rewinddir.path, fh_aux->path, 0, XPN_PATH_MAX);
+    }
+
+    // do operation
+    msg.type = XPN_SERVER_REWINDDIR_DIR;
+    msg.u_st_xpn_server_msg.op_rewinddir.telldir = fh_aux->telldir;
+#if !defined(HAVE_64BITS)
+    msg.u_st_xpn_server_msg.op_rewinddir.dir = (uint64_t)(uintptr_t)fh_aux->dir;
+#else
+    msg.u_st_xpn_server_msg.op_rewinddir.dir = fh_aux->dir;
+#endif
+    msg.u_st_xpn_server_msg.op_rewinddir.xpn_session = serv->xpn_session_dir;
+
+    if (dir_len >= XPN_PATH_MAX) {
+        ret = nfi_write_operation(server_aux, &msg);
+        if (ret < 0) {
+            return -1;
+        }
+
+        if (nfi_xpn_server_comm_write_data(server_aux, fh_aux->path + XPN_PATH_MAX, dir_len - XPN_PATH_MAX) < 0) {
+            return -1;
+        }
+
+        ret = nfi_xpn_server_comm_read_data(server_aux, (char*)&(status), sizeof(struct st_xpn_server_status));
+    }
+    else {
+        ret = nfi_xpn_server_do_request(server_aux, &msg, (char*)&(status), sizeof(struct st_xpn_server_status));
+    }
+    if (ret < 0) {
+        if (serv->keep_connected == 0) {
+            nfi_xpn_server_disconnect(serv);
+        }
+        return -1;
+    }
+
+    if (status.ret < 0) {
+        errno = status.server_errno;
+    }
+    else if (serv->xpn_session_dir != 1) {
+        // without session the server answers with the position of the first entry
+        fh_aux->telldir = status.ret;
+    }
+
+    debug_info("[SERV_ID=%d] [NFI_XPN] [nfi_xpn_server_rewinddir] nfi_xpn_server_rewinddir(%s)=%d\n", serv->id,
+               fh_aux->path, status.ret);
+    debug_info("[SERV_ID=%d] [NFI_XPN] [nfi_xpn_server_rewinddir] >> End\n", serv->id);
+
+    if (serv->keep_connected == 0) {
+        nfi_xpn_server_disconnect(serv);
+    }
+
+    return (status.ret < 0) ? -1 : 0;
 }
 
 int nfi_xpn_server_rmdir(struct nfi_server* serv, char* url)

@@ -116,6 +116,7 @@ int nfi_xpn_server_mkdir(struct nfi_server* server, char* url, mode_t mode, stru
 int nfi_xpn_server_opendir(struct nfi_server* server, char* url, struct nfi_fhandle* fho);
 int nfi_xpn_server_readdir(struct nfi_server* server, struct nfi_fhandle* fhd, struct dirent* entry);
 int nfi_xpn_server_closedir(struct nfi_server* server, struct nfi_fhandle* fhd);
+int nfi_xpn_server_rewinddir(struct nfi_server* server, struct nfi_fhandle* fhd);
 int nfi_xpn_server_rmdir(struct nfi_server* server, char* url);
 
 int nfi_xpn_server_statfs(struct nfi_server* server, struct nfi_info* inf);

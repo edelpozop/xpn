@@ -167,8 +167,42 @@ int xpn_simple_closedir(DIR *dirp)
   return 0;
 }
 
-void xpn_simple_rewinddir(__attribute__((__unused__)) DIR *dirp)
+void xpn_simple_rewinddir(DIR *dirp)
 {
-   // TODO
+  int i;
+  struct nfi_fhandle *fh;
+
+  XPN_DEBUG_BEGIN;
+
+  if((NULL == dirp)||(dirp->fd<0)||(dirp->fd>XPN_MAX_FILE-1)){
+    errno = EBADF;
+    XPN_DEBUG_END;
+    return;
+  }
+
+  if(xpn_file_table[dirp->fd] == NULL){
+    errno = EBADF;
+    XPN_DEBUG_END;
+    return;
+  }
+
+  // rewind every directory handle already opened in the servers
+  // (the ones not opened yet will start at the first entry anyway)
+  for(i=0;i<xpn_file_table[dirp->fd]->data_vfh->n_nfih;i++)
+  {
+    fh = xpn_file_table[dirp->fd]->data_vfh->nfih[i];
+    if ((fh == NULL) || (fh->priv_fh == NULL)) {
+      continue;
+    }
+
+    if (fh->server->ops->nfi_rewinddir == NULL) {
+      errno = ENOSYS;
+      continue;
+    }
+
+    fh->server->ops->nfi_rewinddir(fh->server, fh);
+  }
+
+  XPN_DEBUG_END;
 }
 
