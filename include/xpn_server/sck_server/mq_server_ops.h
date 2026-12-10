@@ -1,6 +1,6 @@
 
 /*
- *  Copyright 2020-2026 The Expand Team.
+ *  Copyright 2020-2025 Felix Garcia Carballeira, Diego Camarmas Alonso, Elias Del Pozo Puñal, Alejandro Calderon Mateos, Dario Muñoz Muñoz
  *
  *  This file is part of Expand.
  *
@@ -19,30 +19,36 @@
  *
  */
 
+
 #ifndef _MQ_SERVER_OPS_H_
 #define _MQ_SERVER_OPS_H_
 
-#ifdef __cplusplus
-extern "C" {
+  #ifdef  __cplusplus
+    extern "C" {
+  #endif
+
+  /* ... Include / Inclusion ........................................... */
+
+     #include "all_system.h"
+     #include "base/utils.h"
+     #include "mq_server_utils.h"
+     #include "xpn_server_params.h"
+     #include "xpn_server_ops.h"
+
+
+  /* ... Functions / Funciones ......................................... */
+  
+     void   mq_server_op_subscribe   ( xpn_server_param_st *params, struct st_xpn_server_msg *head ) ;
+     void   mq_server_op_unsubscribe ( xpn_server_param_st *params, struct st_xpn_server_msg *head ) ;
+ #ifdef HAVE_MOSQUITTO_H
+     void   mq_server_on_subscribe   ( struct mosquitto *mqtt, void *obj, int mid, int qos_count, const int *granted_qos ) ;
+  #endif
+
+  /* ................................................................... */
+
+  #ifdef  __cplusplus
+    }
+  #endif
+
 #endif
 
-/* ... Include / Inclusion ........................................... */
-
-#include "all_system.h"
-#include "base/utils.h"
-#include "mq_server_utils.h"
-#include "xpn_server_ops.h"
-#include "xpn_server_params.h"
-
-/* ... Functions / Funciones ......................................... */
-
-void mq_server_op_subscribe(xpn_server_param_st* params, struct st_xpn_server_msg* head);
-void mq_server_op_unsubscribe(xpn_server_param_st* params, struct st_xpn_server_msg* head);
-
-/* ................................................................... */
-
-#ifdef __cplusplus
-}
-#endif
-
-#endif
