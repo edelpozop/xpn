@@ -22,6 +22,7 @@
 /* ... Include / Inclusion ........................................... */
 
 #include "filesystem.h"
+#include "base/xpn_stats.h"
 
 /* ... Varibles ........................................... */
 
@@ -216,7 +217,7 @@ void* filesystem_async_close(void* arg)
     pthread_exit(NULL);
 }
 
-int filesystem_creat(char* pathname, mode_t mode)
+static int fs_impl_creat(char* pathname, mode_t mode)
 {
     int ret;
 
@@ -243,7 +244,7 @@ int filesystem_creat(char* pathname, mode_t mode)
     return ret;
 }
 
-int filesystem_open(char* pathname, int flags)
+static int fs_impl_open(char* pathname, int flags)
 {
     int ret;
 
@@ -267,7 +268,7 @@ int filesystem_open(char* pathname, int flags)
     return ret;
 }
 
-int filesystem_open2(char* pathname, int flags, mode_t mode)
+static int fs_impl_open2(char* pathname, int flags, mode_t mode)
 {
     int ret;
 
@@ -291,7 +292,7 @@ int filesystem_open2(char* pathname, int flags, mode_t mode)
     return ret;
 }
 
-int filesystem_close(int fd)
+static int fs_impl_close(int fd)
 {
     int ret;
 
@@ -331,7 +332,7 @@ int filesystem_close(int fd)
     return ret;
 }
 
-int filesystem_fsync(int fd)
+static int fs_impl_fsync(int fd)
 {
     int ret;
 
@@ -354,7 +355,7 @@ int filesystem_fsync(int fd)
     return ret;
 }
 
-ssize_t filesystem_read(int read_fd2, void* buffer, size_t buffer_size)
+static ssize_t fs_impl_read(int read_fd2, void* buffer, size_t buffer_size)
 {
     ssize_t read_num_bytes = -1;
     ssize_t read_remaining_bytes = buffer_size;
@@ -389,7 +390,7 @@ ssize_t filesystem_read(int read_fd2, void* buffer, size_t buffer_size)
     return buffer_size;
 }
 
-ssize_t filesystem_write(int write_fd2, void* buffer, size_t num_bytes_to_write)
+static ssize_t fs_impl_write(int write_fd2, void* buffer, size_t num_bytes_to_write)
 {
     ssize_t write_num_bytes = -1;
     ssize_t write_remaining_bytes = num_bytes_to_write;
@@ -418,7 +419,7 @@ ssize_t filesystem_write(int write_fd2, void* buffer, size_t num_bytes_to_write)
     return num_bytes_to_write;
 }
 
-int filesystem_rename(char* old_pathname, char* new_pathname)
+static int fs_impl_rename(char* old_pathname, char* new_pathname)
 {
     int ret;
 
@@ -472,7 +473,7 @@ int filesystem_mkpath(char* pathname)
     return 1;
 }
 
-int filesystem_mkdir(char* pathname, mode_t mode)
+static int fs_impl_mkdir(char* pathname, mode_t mode)
 {
     int ret;
 
@@ -496,7 +497,7 @@ int filesystem_mkdir(char* pathname, mode_t mode)
     return ret;
 }
 
-int filesystem_rmdir(char* pathname)
+static int fs_impl_rmdir(char* pathname)
 {
     int ret;
 
@@ -520,7 +521,7 @@ int filesystem_rmdir(char* pathname)
     return ret;
 }
 
-DIR* filesystem_opendir(char* pathname)
+static DIR* fs_impl_opendir(char* pathname)
 {
     DIR* ret;
 
@@ -597,7 +598,7 @@ void filesystem_rewinddir(DIR* dirp)
     DEBUG_END();
 }
 
-struct dirent* filesystem_readdir(DIR* dirp)
+static struct dirent* fs_impl_readdir(DIR* dirp)
 {
     struct dirent* ret;
 
@@ -621,7 +622,7 @@ struct dirent* filesystem_readdir(DIR* dirp)
     return ret;
 }
 
-int filesystem_closedir(DIR* dirp)
+static int fs_impl_closedir(DIR* dirp)
 {
     int ret;
 
@@ -669,7 +670,7 @@ off_t filesystem_lseek(int fd, off_t offset, int whence)
     return ret;
 }
 
-int filesystem_unlink(char* pathname)
+static int fs_impl_unlink(char* pathname)
 {
     int ret;
 
@@ -693,7 +694,7 @@ int filesystem_unlink(char* pathname)
     return ret;
 }
 
-int filesystem_stat(char* pathname, struct stat* sinfo)
+static int fs_impl_stat(char* pathname, struct stat* sinfo)
 {
     int ret;
 
@@ -723,6 +724,121 @@ int filesystem_stat(char* pathname, struct stat* sinfo)
     DEBUG_END();
 
     // Return OK/KO
+    return ret;
+}
+
+/*
+ * Public functions: the implementations above plus the storage counters
+ * of xpn_stats (a NULL pointer test when the statistics are disabled).
+ */
+
+#define FS_STATS(layer, call, ret_expr, bytes_expr) \
+    uint64_t fs_t0 = xpn_stats_t0();                \
+    call;                                           \
+    xpn_stats_layer(layer, fs_t0, (ret_expr), (bytes_expr))
+
+int filesystem_creat(char* pathname, mode_t mode)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_creat(pathname, mode), ret, 0);
+    return ret;
+}
+
+int filesystem_open(char* pathname, int flags)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_open(pathname, flags), ret, 0);
+    return ret;
+}
+
+int filesystem_open2(char* pathname, int flags, mode_t mode)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_open2(pathname, flags, mode), ret, 0);
+    return ret;
+}
+
+int filesystem_close(int fd)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_close(fd), ret, 0);
+    return ret;
+}
+
+int filesystem_fsync(int fd)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_SYNC, ret = fs_impl_fsync(fd), ret, 0);
+    return ret;
+}
+
+ssize_t filesystem_read(int read_fd2, void* buffer, size_t buffer_size)
+{
+    ssize_t ret;
+    FS_STATS(XPN_STATS_FS_READ, ret = fs_impl_read(read_fd2, buffer, buffer_size), ret, (ret > 0) ? ret : 0);
+    return ret;
+}
+
+ssize_t filesystem_write(int write_fd2, void* buffer, size_t num_bytes_to_write)
+{
+    ssize_t ret;
+    FS_STATS(XPN_STATS_FS_WRITE, ret = fs_impl_write(write_fd2, buffer, num_bytes_to_write), ret, (ret > 0) ? ret : 0);
+    return ret;
+}
+
+int filesystem_rename(char* old_pathname, char* new_pathname)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_rename(old_pathname, new_pathname), ret, 0);
+    return ret;
+}
+
+int filesystem_mkdir(char* pathname, mode_t mode)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_mkdir(pathname, mode), ret, 0);
+    return ret;
+}
+
+int filesystem_rmdir(char* pathname)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_rmdir(pathname), ret, 0);
+    return ret;
+}
+
+DIR* filesystem_opendir(char* pathname)
+{
+    DIR* ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_opendir(pathname), (ret == NULL) ? -1 : 0, 0);
+    return ret;
+}
+
+struct dirent* filesystem_readdir(DIR* dirp)
+{
+    struct dirent* ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_readdir(dirp), 0, 0);   // NULL is also the end of the directory
+    return ret;
+}
+
+int filesystem_closedir(DIR* dirp)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_closedir(dirp), ret, 0);
+    return ret;
+}
+
+int filesystem_unlink(char* pathname)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_unlink(pathname), ret, 0);
+    return ret;
+}
+
+int filesystem_stat(char* pathname, struct stat* sinfo)
+{
+    int ret;
+    FS_STATS(XPN_STATS_FS_META, ret = fs_impl_stat(pathname, sinfo), ret, 0);
     return ret;
 }
 

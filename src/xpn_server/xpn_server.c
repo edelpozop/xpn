@@ -27,6 +27,7 @@
 #include "base/socket.h"
 #include "base/utils.h"
 #include "base/workers.h"
+#include "base/xpn_stats.h"
 #include "xpn_server_comm.h"
 #include "xpn_server_ops.h"
 #include "xpn_server_params.h"
@@ -316,6 +317,20 @@ int xpn_server_up(void)
         return -1;
     }
 
+    // Internal statistics (shared memory read by xpn_monitor; XPN_STATS=0 disables them)
+    if (xpn_stats_init(XPN_STATS_ROLE_SERVER, params.srv_name) == 0 && xpn_stats_shm != NULL) {
+        for (int op = 0; op < XPN_STATS_NOPS; op++) {
+            const char* name = xpn_server_op2string(op);
+            if (strcmp(name, "Unknown") == 0 || op == XPN_SERVER_DISCONNECT || op == XPN_SERVER_FINALIZE) {
+                continue;
+            }
+            int kind = (op == XPN_SERVER_READ_FILE)    ? XPN_STATS_KIND_READ
+                       : (op == XPN_SERVER_WRITE_FILE) ? XPN_STATS_KIND_WRITE
+                                                       : XPN_STATS_KIND_META;
+            xpn_stats_set_op(op, name, kind);
+        }
+    }
+
     debug_info("[TH_ID=%d] [XPN_SERVER] [xpn_server_up] Control socket initialization\n", 0);
 
     port = utils_getenv_int("XPN_SCK_PORT", DEFAULT_XPN_SCK_PORT);
@@ -386,6 +401,8 @@ int xpn_server_up(void)
         socket_send(connection_socket, &recv_code, sizeof(recv_code));
         socket_close(connection_socket);
     }
+
+    xpn_stats_finalize();
 
     debug_info("[TH_ID=%d] [XPN_SERVER] [xpn_server_up] >> End\n", 0);
     return 0;

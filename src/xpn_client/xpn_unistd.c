@@ -23,7 +23,53 @@
 
 #include "xpn.h"
 #include "xpn_api_mutex.h"
+#include "base/xpn_stats.h"
+#include "xpn_server/xpn_server_ops.h"
 #include "xpn_client/xpn/xpn_simple/xpn_simple_lib.h"
+
+/* ... Statistics ................................................... */
+
+static void xpn_stats_client_init(void)
+{
+    static const struct {
+        int op;
+        const char* name;
+        int kind;
+    } ops[] = {
+        {XPN_SERVER_OPEN_FILE, "OPEN", XPN_STATS_KIND_META},
+        {XPN_SERVER_CREAT_FILE, "CREAT", XPN_STATS_KIND_META},
+        {XPN_SERVER_READ_FILE, "READ", XPN_STATS_KIND_READ},
+        {XPN_SERVER_WRITE_FILE, "WRITE", XPN_STATS_KIND_WRITE},
+        {XPN_SERVER_CLOSE_FILE, "CLOSE", XPN_STATS_KIND_META},
+        {XPN_SERVER_RM_FILE, "UNLINK", XPN_STATS_KIND_META},
+        {XPN_SERVER_RENAME_FILE, "RENAME", XPN_STATS_KIND_META},
+        {XPN_SERVER_GETATTR_FILE, "STAT", XPN_STATS_KIND_META},
+        {XPN_SERVER_SETATTR_FILE, "SETATTR", XPN_STATS_KIND_META},
+        {XPN_SERVER_MKDIR_DIR, "MKDIR", XPN_STATS_KIND_META},
+        {XPN_SERVER_RMDIR_DIR, "RMDIR", XPN_STATS_KIND_META},
+        {XPN_SERVER_OPENDIR_DIR, "OPENDIR", XPN_STATS_KIND_META},
+        {XPN_SERVER_READDIR_DIR, "READDIR", XPN_STATS_KIND_META},
+        {XPN_SERVER_CLOSEDIR_DIR, "CLOSEDIR", XPN_STATS_KIND_META},
+        {XPN_SERVER_REWINDDIR_DIR, "REWINDDIR", XPN_STATS_KIND_META},
+        {XPN_STATS_CLI_LSEEK, "LSEEK", XPN_STATS_KIND_OTHER},
+        {XPN_STATS_CLI_TRUNCATE, "TRUNCATE", XPN_STATS_KIND_META},
+        {XPN_STATS_CLI_DUP, "DUP", XPN_STATS_KIND_OTHER},
+        {XPN_STATS_CLI_CHDIR, "CHDIR", XPN_STATS_KIND_OTHER},
+        {XPN_STATS_CLI_INIT, "INIT", XPN_STATS_KIND_OTHER},
+        {XPN_STATS_CLI_DESTROY, "DESTROY", XPN_STATS_KIND_OTHER},
+    };
+
+    char exe[256] = "";
+    ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    exe[(n > 0) ? n : 0] = '\0';
+    const char* base = strrchr(exe, '/');
+
+    if (xpn_stats_init(XPN_STATS_ROLE_CLIENT, (base != NULL) ? base + 1 : exe) == 0 && xpn_stats_shm != NULL) {
+        for (size_t i = 0; i < sizeof(ops) / sizeof(ops[0]); i++) {
+            xpn_stats_set_op(ops[i].op, ops[i].name, ops[i].kind);
+        }
+    }
+}
 
 /* ... Functions / Funciones ......................................... */
 
@@ -33,9 +79,12 @@ int xpn_init(void)
 
     debug_info("[XPN_UNISTD] [xpn_init] >> Begin\n");
 
+    xpn_stats_client_init();   // XPN_STATS=0 disables the internal counters
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_init();
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_STATS_CLI_INIT, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_init] >> End\n");
 
@@ -48,9 +97,12 @@ int xpn_destroy(void)
 
     debug_info("[XPN_UNISTD] [xpn_destroy] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_destroy();
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_STATS_CLI_DESTROY, stats_t0, 0, ret < 0);
+    xpn_stats_finalize();
 
     debug_info("[XPN_UNISTD] [xpn_destroy] >> End\n");
 
@@ -102,9 +154,11 @@ int xpn_creat(const char* path, mode_t perm)
 
     debug_info("[XPN_UNISTD] [xpn_creat] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_creat(path, perm);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_CREAT_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_creat] >> End\n");
 
@@ -127,9 +181,11 @@ int xpn_open(const char* path, int flags, ...)
     }
 
     // call simple_open
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_open(path, flags, mode);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_OPEN_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_open] >> End\n");
 
@@ -143,9 +199,11 @@ int xpn_close(int fd)
 
     debug_info("[XPN_UNISTD] [xpn_close] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_close(fd);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_CLOSE_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_close] >> End\n");
 
@@ -158,9 +216,11 @@ ssize_t xpn_read(int fd, void* buffer, size_t size)
 
     debug_info("[XPN_UNISTD] [xpn_read] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_read(fd, buffer, size);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_READ_FILE, stats_t0, (ret > 0) ? (uint64_t)ret : 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_read] >> End\n");
 
@@ -173,9 +233,11 @@ ssize_t xpn_write(int fd, const void* buffer, size_t size)
 
     debug_info("[XPN_UNISTD] [xpn_write] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_write(fd, buffer, size);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_WRITE_FILE, stats_t0, (ret > 0) ? (uint64_t)ret : 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_write] >> End\n");
 
@@ -188,9 +250,11 @@ off_t xpn_lseek(int fd, off_t offset, int flag)
 
     debug_info("[XPN_UNISTD] [xpn_lseek] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_lseek(fd, offset, flag);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_STATS_CLI_LSEEK, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_lseek] >> End\n");
 
@@ -218,9 +282,11 @@ int xpn_chdir(char* path)
 
     debug_info("[XPN_UNISTD] [xpn_chdir] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_chdir(path);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_STATS_CLI_CHDIR, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_chdir] >> End\n");
 
@@ -233,9 +299,11 @@ int xpn_mkdir(const char* path, mode_t perm)
 
     debug_info("[XPN_UNISTD] [xpn_mkdir] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_mkdir(path, perm);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_MKDIR_DIR, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_mkdir] >> End\n");
 
@@ -248,9 +316,11 @@ int xpn_rmdir(const char* path)
 
     debug_info("[XPN_UNISTD] [xpn_rmdir] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_rmdir(path);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_RMDIR_DIR, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_rmdir] >> End\n");
 
@@ -263,9 +333,11 @@ DIR* xpn_opendir(const char* path)
 
     debug_info("[XPN_UNISTD] [xpn_opendir] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_opendir(path);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_OPENDIR_DIR, stats_t0, 0, ret == NULL);
 
     debug_info("[XPN_UNISTD] [xpn_opendir] >> End\n");
 
@@ -278,9 +350,11 @@ struct dirent* xpn_readdir(DIR* dirp)
 
     debug_info("[XPN_UNISTD] [xpn_readdir] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_readdir(dirp);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_READDIR_DIR, stats_t0, 0, 0);
 
     debug_info("[XPN_UNISTD] [xpn_readdir] >> End\n");
 
@@ -293,9 +367,11 @@ int xpn_closedir(DIR* dirp)
 
     debug_info("[XPN_UNISTD] [xpn_closedir] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_closedir(dirp);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_CLOSEDIR_DIR, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_closedir] >> End\n");
 
@@ -306,9 +382,11 @@ void xpn_rewinddir(DIR* dirp)
 {
     debug_info("[XPN_UNISTD] [xpn_rewinddir] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     xpn_simple_rewinddir(dirp);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_REWINDDIR_DIR, stats_t0, 0, 0);
 
     debug_info("[XPN_UNISTD] [xpn_rewinddir] >> End\n");
 }
@@ -319,9 +397,11 @@ int xpn_unlink(const char* path)
 
     debug_info("[XPN_UNISTD] [xpn_unlink] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_unlink(path);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_RM_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_unlink] >> End\n");
 
@@ -334,9 +414,11 @@ int xpn_rename(const char* path, const char* newpath)
 
     debug_info("[XPN_UNISTD] [xpn_rename] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_rename(path, newpath);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_RENAME_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_rename] >> End\n");
 
@@ -349,9 +431,11 @@ int xpn_truncate(const char* path, off_t length)
 
     debug_info("[XPN_UNISTD] [xpn_truncate] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_truncate(path, length);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_STATS_CLI_TRUNCATE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_truncate] >> End\n");
 
@@ -364,9 +448,11 @@ int xpn_ftruncate(int fd, off_t length)
 
     debug_info("[XPN_UNISTD] [xpn_ftruncate] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_ftruncate(fd, length);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_STATS_CLI_TRUNCATE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_ftruncate] >> End\n");
 
@@ -379,9 +465,11 @@ int xpn_stat(const char* path, struct stat* sb)
 
     debug_info("[XPN_UNISTD] [xpn_stat] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_stat(path, sb);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_GETATTR_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_stat] >> End\n");
 
@@ -394,9 +482,11 @@ int xpn_fstat(int fd, struct stat* sb)
 
     debug_info("[XPN_UNISTD] [xpn_fstat] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_fstat(fd, sb);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_GETATTR_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_fstat] >> End\n");
 
@@ -409,9 +499,11 @@ int xpn_chown(const char* path, uid_t owner, gid_t group)
 
     debug_info("[XPN_UNISTD] [xpn_chown] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_chown(path, owner, group);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_SETATTR_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_chown] >> End\n");
 
@@ -424,9 +516,11 @@ int xpn_fchown(int fd, uid_t owner, gid_t group)
 
     debug_info("[XPN_UNISTD] [xpn_fchown] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_fchown(fd, owner, group);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_SETATTR_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_fchown] >> End\n");
 
@@ -439,9 +533,11 @@ int xpn_chmod(const char* path, mode_t mode)
 
     debug_info("[XPN_UNISTD] [xpn_chmod] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_chmod(path, mode);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_SETATTR_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_chmod] >> End\n");
 
@@ -454,9 +550,11 @@ int xpn_fchmod(int fd, mode_t mode)
 
     debug_info("[XPN_UNISTD] [xpn_fchmod] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_fchmod(fd, mode);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_SETATTR_FILE, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_fchmod] >> End\n");
 
@@ -469,9 +567,11 @@ int xpn_dup(int fd)
 
     debug_info("[XPN_UNISTD] [xpn_dup] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_dup(fd);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_STATS_CLI_DUP, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_dup] >> End\n");
 
@@ -484,9 +584,11 @@ int xpn_dup2(int fd, int fd2)
 
     debug_info("[XPN_UNISTD] [xpn_dup2] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_dup2(fd, fd2);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_STATS_CLI_DUP, stats_t0, 0, ret < 0);
 
     debug_info("[XPN_UNISTD] [xpn_dup2] >> End\n");
 

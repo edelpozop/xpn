@@ -30,6 +30,7 @@ extern "C" {
 
 #include "xpn.h"
 #include "xpn_policy_init.h"
+#include "base/xpn_stats.h"
 
 /* ... Const / Const ................................................. */
 
@@ -81,6 +82,7 @@ struct xpn_filedesc
     ssize_t size_threads;
     struct xpn_fh* data_vfh;     // virtual FH
     struct stat st;
+    struct xpn_stats_fd stats;   // access pattern of this open file (xpn_stats)
 };
 
 // global

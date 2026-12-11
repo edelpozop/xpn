@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>XPN monitor</title>
+<!--
+  Dashboard of xpn_monitor. Served by xpn_monitor_viewer.py (real time), or
+  opened directly as a file and fed with .jsonl files (offline).
+-->
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f9;  --surface: #ffffff;
+    --ink: #191919;   --ink2: #666666;
+    --grid: #e7e7e7;  --axis: #c2c2c2;
+    --border: rgba(11,11,11,0.10);
+    --s1: #257de0; --s2: #f47230; --s3: #00b894; --s4: #f2a600;
+    --s5: #ee7fac; --s6: #008a17; --s7: #6a4ce2; --s8: #ec4647;
+    --other: #a8a8a8;
+    /* sequential ramp (per-core heatmap): idle -> busy */
+    --q0: #f2f7fd; --q1: #cce3fd; --q2: #9dc8f7; --q3: #6aabf1;
+    --q4: #338ced; --q5: #2370cd; --q6: #1757ac; --q7: #0e3d7e;
+    --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d;
+    --hover: rgba(11,11,11,0.04);
+    --accent: #257de0;
+  }
+  /* theme: automatic (system), or forced with <html data-theme="light|dark"> */
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --page: #0b0b0b;  --surface: #191919;
+      --ink: #efefef;   --ink2: #9c9c9c;
+      --grid: #303030;  --axis: #474747;
+      --border: rgba(255,255,255,0.10);
+      --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+      --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+      --other: #5c5c5c;
+      --q0: #1f242c; --q1: #0e3d7e; --q2: #1757ac; --q3: #2370cd;
+      --q4: #338ced; --q5: #6aabf1; --q6: #9dc8f7; --q7: #cce3fd;
+      --hover: rgba(255,255,255,0.05);
+      --accent: #338ced;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --page: #0b0b0b;  --surface: #191919;
+    --ink: #efefef;   --ink2: #9c9c9c;
+    --grid: #303030;  --axis: #474747;
+    --border: rgba(255,255,255,0.10);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888; --s4: #d28e05;
+    --s5: #e24d8b; --s6: #0aac23; --s7: #9887ef; --s8: #eb6263;
+    --other: #5c5c5c;
+    --q0: #1f242c; --q1: #0e3d7e; --q2: #1757ac; --q3: #2370cd;
+    --q4: #338ced; --q5: #6aabf1; --q6: #9dc8f7; --q7: #cce3fd;
+    --hover: rgba(255,255,255,0.05);
+    --accent: #338ced;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--page); color: var(--ink); }
+  header { padding: 14px 20px 6px; }
+  h1 { font-size: 18px; margin: 0 0 2px; font-weight: 650; }
+  .muted { color: var(--ink2); font-size: 12px; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; padding: 8px 20px 4px; }
+  .controls label { font-size: 12px; color: var(--ink2); display: flex; gap: 6px; align-items: center; }
+  select, button { font: inherit; font-size: 13px; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+  button { cursor: pointer; }
+  button:hover, select:hover { background: var(--hover); }
+  button[aria-pressed="true"] { border-color: var(--accent); }
+  .status { font-size: 12px; color: var(--ink2); display: inline-flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--ink2); }
+  .dot.good { background: var(--good); }
+  .dot.warning { background: var(--warning); border-radius: 1px; transform: rotate(45deg); }
+  section.block { margin: 10px 20px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow-x: auto; }
+  section.block h2 { font-size: 13px; font-weight: 600; margin: 0; padding: 10px 14px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 12px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+  th { color: var(--ink2); font-weight: 500; font-size: 12px; }
+  th:first-child, td:first-child, th.l, td.l { text-align: left; }
+  tbody tr:last-child td { border-bottom: none; }
+  tr.click { cursor: pointer; }
+  tr.click:hover { background: var(--hover); }
+  tr.sel { background: var(--hover); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(430px, 1fr)); gap: 14px; padding: 6px 20px 24px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px 8px; position: relative; }
+  .card .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 22px; }
+  .card h3 { margin: 0; font-size: 13px; font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; flex: none; }
+  .seg button { border: 0; border-radius: 0; padding: 2px 9px; font-size: 12px; color: var(--ink2); background: transparent; }
+  .seg button + button { border-left: 1px solid var(--border); }
+  .seg button[aria-pressed="true"] { background: var(--hover); color: var(--ink); font-weight: 600; }
+  .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 12px; color: var(--ink2); margin: 6px 0 4px; min-height: 18px; }
+  .legend span { cursor: pointer; user-select: none; }
+  .legend span.off { opacity: 0.35; }
+  .legend span.scale-key { cursor: default; display: inline-flex; align-items: center; gap: 6px; }
+  .scale { display: inline-block; width: 120px; height: 8px; border-radius: 2px; }
+  .key { display: inline-block; width: 14px; height: 2px; vertical-align: middle; margin-right: 5px; border-radius: 1px; }
+  .key.cell { width: 9px; height: 9px; border-radius: 2px; }
+  .plot { position: relative; height: 190px; }
+  .plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .tip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); box-shadow: 0 6px 18px rgba(0,0,0,0.14); border-radius: 6px; padding: 6px 9px; font-size: 12px; display: none; z-index: 5; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .tip .t { color: var(--ink2); margin-bottom: 3px; }
+  .tip .row { display: flex; align-items: center; gap: 6px; }
+  .tip b { font-weight: 650; min-width: 64px; text-align: right; display: inline-block; }
+  .tip .n { color: var(--ink2); }
+  .empty { margin: 40px 20px; padding: 40px; text-align: center; color: var(--ink2); border: 1px dashed var(--axis); border-radius: 8px; }
+  body.drag .empty, body.drag section.block { outline: 2px dashed var(--accent); }
+  .meta { padding: 4px 14px 10px; font-size: 12px; color: var(--ink2); }
+  .meta code { color: var(--ink); }
+  .profile { list-style: none; margin: 0; padding: 8px 14px 4px; display: grid; gap: 6px; }
+  .profile li { display: flex; gap: 10px; align-items: baseline; font-size: 13px; }
+  .profile li b { min-width: 210px; font-weight: 650; }
+  .profile li span { color: var(--ink2); font-size: 12.5px; }
+  .xpnroles { padding: 2px 14px 12px; font-size: 12px; color: var(--ink2); display: grid; gap: 3px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>XPN monitor</h1>
+  <div class="muted" id="subtitle">Node resources during the execution</div>
+</header>
+
+<div class="controls">
+  <label>Node <select id="node"><option value="__all__">All nodes</option></select></label>
+  <label>Window
+    <select id="win">
+      <option value="60">Last minute</option>
+      <option value="300" selected>Last 5 min</option>
+      <option value="900">Last 15 min</option>
+      <option value="3600">Last hour</option>
+      <option value="0">Whole run</option>
+    </select>
+  </label>
+  <button id="pause" aria-pressed="false">Pause</button>
+  <button id="openBtn">Open .jsonl files…</button>
+  <input type="file" id="file" accept=".jsonl,.json,.txt" multiple hidden>
+  <label>Theme
+    <select id="theme">
+      <option value="auto">Automatic</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+    </select>
+  </label>
+  <span class="status" id="status"><span class="dot"></span><span>Not connected</span></span>
+</div>
+
+<div id="empty" class="empty">
+  No data yet.<br>
+  Drop <code>.jsonl</code> files of <code>xpn_monitor</code> here, or start
+  <code>xpn_monitor_viewer.py --udp 9999</code> / <code>--dir &lt;directory&gt;</code> and open this page from it.
+</div>
+
+<section class="block" id="nodesBlock" hidden>
+  <h2>Nodes <span class="muted">(last value; click a node to see its details)</span></h2>
+  <table>
+    <thead><tr>
+      <th>Node</th><th class="l">Status</th><th>CPU</th><th>Memory</th><th>Load</th>
+      <th>Disk read</th><th>Disk write</th><th>Net rx</th><th>Net tx</th><th>Tracked procs</th><th>Duration</th>
+    </tr></thead>
+    <tbody id="nodesBody"></tbody>
+  </table>
+  <div class="meta" id="metaInfo" hidden></div>
+</section>
+
+<section class="block" id="xpnBlock" hidden>
+  <h2>XPN profile of <span id="xpnScope"></span> <span class="muted">(internal counters of xpn_server and the XPN clients, time window shown)</span></h2>
+  <ul class="profile" id="xpnProfile"></ul>
+  <div class="xpnroles" id="xpnRoles"></div>
+</section>
+
+<div class="grid" id="charts"></div>
+
+<section class="block" id="procBlock" hidden>
+  <h2>Tracked processes in <span id="procHost"></span> <span class="muted">(last sample)</span></h2>
+  <table>
+    <thead><tr>
+      <th class="l">PID</th><th class="l">Name</th><th class="l">Group</th><th class="l">State</th><th>CPU</th><th>RSS</th>
+      <th>Threads</th><th>FDs</th><th>Disk read</th><th>Disk write</th><th>read()</th><th>write()</th><th>Major faults/s</th>
+    </tr></thead>
+    <tbody id="procBody"></tbody>
+  </table>
+</section>
+
+<script>
+"use strict";
+
+// ... State ................................................................
+
+function stored(key, def) {
+  try { return localStorage.getItem(key) || def; } catch (e) { return def; }
+}
+
+const state = {
+  hosts: new Map(),     // host -> { meta, end, s: [derived samples], last: raw sample, keys: {} }
+  order: [],            // hosts in order of appearance (fixed colour per host)
+  selected: "__all__",
+  win: 300,
+  paused: false,
+  live: false,
+  seq: 0,
+  dirty: true,
+  modes: { cpu: stored("xpn_monitor_cpu_view", "breakdown") },   // per-chart view
+};
+
+const $ = (id) => document.getElementById(id);
+
+function el(tag, attrs, text) {
+  const e = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+// ... Formatting ...........................................................
+
+function fmt(v, unit, short) {
+  if (v == null || !isFinite(v)) return "–";
+  if (unit === "B" || unit === "B/s") {
+    const p = ["", "k", "M", "G", "T", "P"];
+    let i = 0;
+    while (Math.abs(v) >= 1000 && i < p.length - 1) { v /= 1000; i++; }
+    const n = Math.abs(v) >= 100 || (short && Math.abs(v) >= 10) ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(short ? 1 : 2);
+    return n.replace(/\.0+$/, "") + " " + p[i] + unit;
+  }
+  if (unit === "%") {
+    const a = Math.abs(v);
+    return (short ? String(+v.toFixed(a < 1 ? 2 : a < 10 ? 1 : 0)) : v.toFixed(a < 10 ? 1 : 0)) + " %";
+  }
+  if (unit === "°C") return v.toFixed(short ? 0 : 1) + " °C";
+  if (unit === "µs") {
+    const [x, u] = Math.abs(v) >= 1e6 ? [v / 1e6, "s"] : Math.abs(v) >= 1000 ? [v / 1000, "ms"] : [v, "µs"];
+    return (Math.abs(x) >= 100 ? x.toFixed(0) : x.toFixed(Math.abs(x) >= 10 ? 1 : 2)).replace(/\.0+$/, "") + " " + u;
+  }
+  const p = ["", "k", "M", "G"];
+  let i = 0;
+  while (Math.abs(v) >= 1000 && i < p.length - 1) { v /= 1000; i++; }
+  const n = Math.abs(v) >= 100 || i === 0 && Number.isInteger(v) ? v.toFixed(0) : v.toFixed(Math.abs(v) >= 10 ? 1 : 2);
+  return n.replace(/\.0+$/, "") + (p[i] ? " " + p[i] : "") + (unit ? (p[i] ? "" : " ") + unit : "");
+}
+
+function fmtTime(ts, withSec = true) {
+  const d = new Date(ts * 1000);
+  const pad = (x) => String(x).padStart(2, "0");
+  return pad(d.getHours()) + ":" + pad(d.getMinutes()) + (withSec ? ":" + pad(d.getSeconds()) : "");
+}
+
+function fmtDur(s) {
+  if (s == null || !isFinite(s)) return "–";
+  s = Math.round(s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return h ? `${h} h ${m} min` : m ? `${m} min ${x} s` : `${x} s`;
+}
+
+// ... Records ..............................................................
+
+function total(arr, f) {
+  let t = 0, any = false;
+  for (const x of arr || []) { const v = f(x); if (v != null) { t += v; any = true; } }
+  return any ? t : null;
+}
+
+function derive(r) {
+  const nets = (r.net || []).filter((n) => n.name !== "lo");
+  const ib = r.ib || [];
+  const psi = r.psi || {};
+  const d = {
+    ts: r.ts, dt: r.dt,
+    cpu: r.cpu?.usage_pct, user: r.cpu?.user_pct, system: r.cpu?.system_pct, iowait: r.cpu?.iowait_pct, steal: r.cpu?.steal_pct,
+    cores: Array.isArray(r.cpu?.cores_pct) ? r.cpu.cores_pct : null,
+    memPct: r.mem?.used_pct, memUsed: r.mem?.used,
+    memCached: r.mem ? (r.mem.cached || 0) + (r.mem.buffers || 0) : null,
+    swap: r.mem?.swap_used, dirty: r.mem?.dirty,
+    dRead: total(r.disks, (x) => x.read_Bps), dWrite: total(r.disks, (x) => x.write_Bps),
+    nRx: total(nets.concat(ib), (x) => x.rx_Bps), nTx: total(nets.concat(ib), (x) => x.tx_Bps),
+    load1: r.sys?.load1, load5: r.sys?.load5, load15: r.sys?.load15,
+    ctxt: r.sys?.ctxt_per_s,
+    psiCpu: psi.cpu?.some_avg10, psiMem: psi.memory?.some_avg10, psiIo: psi.io?.some_avg10,
+    retrans: r.tcp?.retranssegs_per_s,
+    temp: (r.thermal || []).reduce((m, z) => (z.temp_c != null && (m == null || z.temp_c > m) ? z.temp_c : m), null),
+    disk: {}, iface: {}, gCpu: {}, gRss: {}, gRchar: {}, gWchar: {},
+  };
+  for (const x of r.disks || []) d.disk[x.name] = x.util_pct;
+  for (const x of (r.net || []).concat(ib)) d.iface[x.name] = x.rx_Bps == null ? null : (x.rx_Bps || 0) + (x.tx_Bps || 0);
+  for (const g of r.groups || []) {
+    d.gCpu[g.name] = g.cpu_pct; d.gRss[g.name] = g.rss; d.gRchar[g.name] = g.rchar_Bps; d.gWchar[g.name] = g.wchar_Bps;
+  }
+  // XPN internal counters (server: xv, clients: xc)
+  const xc = r.xpn?.client, xv = r.xpn?.server;
+  const pct = (x, k) => (x?.time_s?.busy ? 100 * (x.time_s[k] || 0) / x.time_s.busy : null);
+  d.hasXpn = !!(xc || xv);
+  d.xCliBusy = xc?.busy_pct; d.xSrvBusy = xv?.busy_pct;
+  d.xCliR = xc?.read_Bps; d.xCliW = xc?.write_Bps; d.xSrvR = xv?.read_Bps; d.xSrvW = xv?.write_Bps;
+  d.xSrvBps = xv ? (xv.read_Bps || 0) + (xv.write_Bps || 0) : null;
+  d.xRops = xv?.read_ops_per_s; d.xWops = xv?.write_ops_per_s; d.xMops = xv?.meta_ops_per_s;
+  d.xRlat = xv?.read_lat_us; d.xWlat = xv?.write_lat_us; d.xMlat = xv?.meta_lat_us;
+  d.xStor = pct(xv, "storage"); d.xNet = pct(xv, "net");
+  d.xOps = {};
+  for (const o of xv?.ops || []) d.xOps[o.name] = o.per_s;
+  const acc = (x) => x && { t: x.time_s || {}, rb: (x.read_Bps || 0) * (r.dt || 0), wb: (x.write_Bps || 0) * (r.dt || 0),
+                            rs: x.read_sizes || [], ws: x.write_sizes || [], err: (x.errors_per_s || 0) * (r.dt || 0),
+                            inflight_max: x.inflight_max || 0 };
+  d.xa = d.hasXpn ? { cli: acc(xc), srv: acc(xv) } : null;
+
+  // clients: access pattern and distribution (requests of every kind, from their percentages)
+  const ac = xc?.access;
+  if (ac) {
+    const cnt = (a, k) => (a && a[k] != null ? (a.requests || 0) * a[k] / 100 : 0);
+    const pat = {};
+    for (const kind of ["read", "write"]) {
+      const a = ac[kind] || {};
+      pat[kind] = { n: a.requests || 0, first: cnt(a, "first_pct"), seq: cnt(a, "sequential_pct"), str: cnt(a, "strided_pct"),
+                    rnd: cnt(a, "forward_pct") + cnt(a, "backward_pct"), aligned: cnt(a, "aligned_pct"),
+                    servers: (a.requests || 0) * (a.servers_per_req || 0), bytes: (a.Bps || 0) * (r.dt || 0) };
+    }
+    const nf = pat.read.n + pat.write.n - pat.read.first - pat.write.first;
+    d.xSeq = nf > 0 ? 100 * (pat.read.seq + pat.write.seq) / nf : null;
+    d.xStr = nf > 0 ? 100 * (pat.read.str + pat.write.str) / nf : null;
+    d.xRnd = nf > 0 ? 100 * (pat.read.rnd + pat.write.rnd) / nf : null;
+    d.xSpR = ac.read?.requests ? ac.read.servers_per_req : null;
+    d.xSpW = ac.write?.requests ? ac.write.servers_per_req : null;
+    if (d.xa.cli) d.xa.cli.pat = pat;
+  }
+  d.xLoad = {};
+  for (const p of xc?.partitions || []) {
+    (p.server_read_Bps || []).forEach((v, i) => { d.xLoad[`${p.name} #${i}`] = (v || 0) + ((p.server_write_Bps || [])[i] || 0); });
+  }
+  d.gCpuSum = r.groups ? total(r.groups, (g) => g.cpu_pct) : null;
+  d.gIoSum = r.groups ? total(r.groups, (g) => (g.rchar_Bps || 0) + (g.wchar_Bps || 0)) : null;
+  return d;
+}
+
+function addRecord(r) {
+  if (!r || typeof r !== "object" || !r.host || !r.type) return;
+  let h = state.hosts.get(r.host);
+  if (!h) {
+    h = { meta: null, end: null, s: [], last: null, keys: {} };
+    state.hosts.set(r.host, h);
+    state.order.push(r.host);
+    const o = el("option", { value: r.host }, r.host);
+    $("node").appendChild(o);
+  }
+  if (r.type === "meta") { h.meta = r; h.end = null; }
+  else if (r.type === "end") { h.end = r; }
+  else if (r.type === "sample") {
+    const d = derive(r);
+    for (const k of ["disk", "iface", "gCpu", "xOps", "xLoad"]) {               // keys in order of appearance (fixed colour)
+      const ks = (h.keys[k] ||= []);
+      for (const name of Object.keys(d[k])) if (!ks.includes(name)) ks.push(name);
+    }
+    const s = h.s;
+    if (!s.length || d.ts > s[s.length - 1].ts) s.push(d);
+    else {                                                     // out of order (several files): sorted insert
+      let lo = 0, hi = s.length;
+      while (lo < hi) { const m = (lo + hi) >> 1; if (s[m].ts < d.ts) lo = m + 1; else hi = m; }
+      if (lo < s.length && s[lo].ts === d.ts) return;          // duplicated
+      s.splice(lo, 0, d);
+    }
+    if (!h.last || r.ts >= h.last.ts) h.last = r;
+    if (d.hasXpn) h.hasXpn = true;
+  }
+  state.dirty = true;
+}
+
+function parseText(text) {
+  for (const line of text.split("\n")) {
+    const l = line.trim();
+    if (!l) continue;
+    try { addRecord(JSON.parse(l)); } catch (e) { /* truncated line */ }
+  }
+}
+
+// ... Chart definitions ....................................................
+
+const ALL_CHARTS = [
+  { title: "CPU usage", unit: "%", key: "cpu", max: 100 },
+  { title: "Memory used", unit: "%", key: "memPct", max: 100 },
+  { title: "Disk read (all devices)", unit: "B/s", key: "dRead" },
+  { title: "Disk write (all devices)", unit: "B/s", key: "dWrite" },
+  { title: "Network received (without loopback)", unit: "B/s", key: "nRx" },
+  { title: "Network sent (without loopback)", unit: "B/s", key: "nTx" },
+  { title: "System load (1 min)", unit: "", key: "load1" },
+  { title: "I/O pressure (PSI io some, 10 s)", unit: "%", key: "psiIo" },
+  { title: "CPU of the tracked processes", unit: "%", key: "gCpuSum", needs: "groups" },
+  { title: "I/O of the tracked processes (read() + write())", unit: "B/s", key: "gIoSum", needs: "groups" },
+  { title: "XPN clients: time inside XPN calls", unit: "%", key: "xCliBusy", max: 100, needs: "xpn" },
+  { title: "XPN server: time with requests in progress", unit: "%", key: "xSrvBusy", max: 100, needs: "xpn" },
+  { title: "XPN server throughput (read + write)", unit: "B/s", key: "xSrvBps", needs: "xpn" },
+];
+
+const NODE_CHARTS = [
+  { id: "cpu", title: "CPU", unit: "%", max: 100,
+    series: [["User", "user"], ["System", "system"], ["I/O wait", "iowait"], ["Steal", "steal"]],
+    modes: [["breakdown", "Breakdown"], ["cores", "Per core"]] },
+  { title: "Memory", unit: "B", series: [["Used", "memUsed"], ["Cache + buffers", "memCached"], ["Swap used", "swap"], ["Dirty", "dirty"]] },
+  { title: "Disk (all devices)", unit: "B/s", series: [["Read", "dRead"], ["Write", "dWrite"]] },
+  { title: "Utilization per disk", unit: "%", max: 100, dyn: "disk" },
+  { title: "Network (without loopback)", unit: "B/s", series: [["Received", "nRx"], ["Sent", "nTx"]] },
+  { title: "Traffic per interface (rx + tx)", unit: "B/s", dyn: "iface" },
+  { title: "System load", unit: "", series: [["1 min", "load1"], ["5 min", "load5"], ["15 min", "load15"]] },
+  { title: "Pressure (PSI some, 10 s)", unit: "%", series: [["CPU", "psiCpu"], ["Memory", "psiMem"], ["I/O", "psiIo"]] },
+  { title: "CPU per process group", unit: "%", dyn: "gCpu" },
+  { title: "Resident memory per process group", unit: "B", dyn: "gRss", keysFrom: "gCpu" },
+  { title: "Read per process group (read())", unit: "B/s", dyn: "gRchar", keysFrom: "gCpu" },
+  { title: "Write per process group (write())", unit: "B/s", dyn: "gWchar", keysFrom: "gCpu" },
+  { title: "XPN: time inside XPN", unit: "%", max: 100, needs: "xpn",
+    series: [["Clients (time inside XPN calls)", "xCliBusy"], ["Server (time with requests)", "xSrvBusy"]] },
+  { title: "XPN data throughput", unit: "B/s", needs: "xpn",
+    series: [["Server read", "xSrvR"], ["Server write", "xSrvW"], ["Clients read", "xCliR"], ["Clients write", "xCliW"]] },
+  { title: "XPN server operations", unit: "/s", needs: "xpn", series: [["Read", "xRops"], ["Write", "xWops"], ["Metadata", "xMops"]] },
+  { title: "XPN server latency (average)", unit: "µs", needs: "xpn", series: [["Read", "xRlat"], ["Write", "xWlat"], ["Metadata", "xMlat"]] },
+  { title: "XPN server time: storage vs network", unit: "%", max: 100, needs: "xpn",
+    series: [["Storage (local filesystem)", "xStor"], ["Network (sockets)", "xNet"]] },
+  { title: "XPN server operations per type", unit: "/s", dyn: "xOps", needs: "xpn", zeroIf: "xSrvBusy" },
+  { title: "XPN clients: access pattern", unit: "%", max: 100, needs: "xpn",
+    series: [["Sequential", "xSeq"], ["Strided", "xStr"], ["Random (other jumps)", "xRnd"]] },
+  { title: "XPN clients: servers per request", unit: "", needs: "xpn", series: [["Read", "xSpR"], ["Write", "xSpW"]] },
+  { title: "XPN load per server (sent by the clients, replicas included)", unit: "B/s", dyn: "xLoad", needs: "xpn", zeroIf: "xCliBusy" },
+  { title: "Context switches", unit: "/s", series: [["Context switches", "ctxt"]] },
+  { title: "TCP retransmissions", unit: "/s", series: [["Retransmitted segments", "retrans"]] },
+  { title: "Maximum temperature", unit: "°C", series: [["Hottest zone", "temp"]] },
+];
+
+function palette() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (n) => cs.getPropertyValue(n).trim();
+  const c = [], q = [];
+  for (let i = 1; i <= 8; i++) c.push(v("--s" + i));
+  for (let i = 0; i <= 7; i++) q.push(v("--q" + i));
+  return { series: c, seq: q, other: v("--other"), grid: v("--grid"), axis: v("--axis"), ink2: v("--ink2"),
+           surface: v("--surface"), ink: v("--ink") };
+}
+
+// colour of a fraction 0..1 in the sequential ramp
+function seqColor(f, ramp) {
+  f = Math.max(0, Math.min(1, f || 0)) * (ramp.length - 1);
+  const i = Math.min(ramp.length - 2, Math.floor(f)), t = f - i;
+  const a = hexRgb(ramp[i]), b = hexRgb(ramp[i + 1]);
+  return `rgb(${Math.round(a[0] + (b[0] - a[0]) * t)},${Math.round(a[1] + (b[1] - a[1]) * t)},${Math.round(a[2] + (b[2] - a[2]) * t)})`;
+}
+
+const rgbCache = new Map();
+function hexRgb(h) {
+  if (!rgbCache.has(h)) { const x = parseInt(h.replace("#", ""), 16); rgbCache.set(h, [x >> 16 & 255, x >> 8 & 255, x & 255]); }
+  return rgbCache.get(h);
+}
+
+// ... Chart ................................................................
+
+class Chart {
+  constructor(def) {
+    this.def = def;
+    this.hidden = new Set();
+    this.card = el("div", { class: "card" });
+    const head = el("div", { class: "head" });
+    head.appendChild(el("h3", null, def.title));
+    if (def.modes) {                                    // view selector of the card
+      const seg = el("div", { class: "seg", role: "group", "aria-label": def.title + " view" });
+      for (const [m, label] of def.modes) {
+        const b = el("button", { type: "button", "aria-pressed": String(this.mode() === m) }, label);
+        b.addEventListener("click", () => {
+          state.modes[def.id] = m;
+          try { localStorage.setItem("xpn_monitor_" + def.id + "_view", m); } catch (e) {}
+          for (const x of seg.children) x.setAttribute("aria-pressed", String(x === b));
+          this.legendKey = "";
+          this.unhover();
+          state.dirty = true;
+          render();
+        });
+        seg.appendChild(b);
+      }
+      head.appendChild(seg);
+    }
+    this.card.appendChild(head);
+    this.legend = el("div", { class: "legend" });
+    this.card.appendChild(this.legend);
+    this.plot = el("div", { class: "plot" });
+    this.base = el("canvas", { role: "img", "aria-label": def.title });
+    this.over = el("canvas", { "aria-hidden": "true" });
+    this.plot.append(this.base, this.over);
+    this.card.appendChild(this.plot);
+    this.tip = el("div", { class: "tip" });
+    this.card.appendChild(this.tip);
+    this.over.addEventListener("pointermove", (e) => this.hover(e));
+    this.over.addEventListener("pointerleave", () => this.unhover());
+    this.legendKey = "";
+  }
+
+  mode() { return this.def.modes ? (state.modes[this.def.id] || this.def.modes[0][0]) : null; }
+
+  setLegend(series) {
+    const key = series.map((s) => s.name + s.color).join("|") + [...this.hidden].join("|");
+    if (key === this.legendKey) return;
+    this.legendKey = key;
+    this.legend.replaceChildren();
+    if (series.length < 2) return;          // a single series needs no legend
+    for (const s of series) {
+      const sp = el("span", { title: "Show / hide" });
+      if (this.hidden.has(s.name)) sp.classList.add("off");
+      const k = el("i", { class: "key" });
+      k.style.background = s.color;
+      sp.append(k, document.createTextNode(s.name));
+      sp.addEventListener("click", () => {
+        if (this.hidden.has(s.name)) this.hidden.delete(s.name); else this.hidden.add(s.name);
+        state.dirty = true; render();
+      });
+      this.legend.appendChild(sp);
+    }
+  }
+
+  // sizes the canvases and returns the cleared base context
+  prepare(height) {
+    const want = height ? height + "px" : "";
+    if (this.plot.style.height !== want) this.plot.style.height = want;
+    const dpr = window.devicePixelRatio || 1;
+    const W = this.plot.clientWidth, H = this.plot.clientHeight;
+    for (const c of [this.base, this.over]) {
+      if (c.width !== Math.round(W * dpr) || c.height !== Math.round(H * dpr)) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    }
+    const ctx = this.base.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    ctx.font = "11px system-ui, sans-serif";
+    return { ctx, W, H };
+  }
+
+  timeAxis(ctx, g, pal) {
+    const span = Math.max(1, g.x1 - g.x0);
+    const steps = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400];
+    const step = steps.find((s) => span / s <= Math.max(2, Math.floor(g.pw / 90))) || 86400;
+    ctx.fillStyle = pal.ink2;
+    ctx.textAlign = "center"; ctx.textBaseline = "top";
+    const tz = new Date().getTimezoneOffset() * 60;
+    for (let t = Math.ceil((g.x0 - tz) / step) * step + tz; t <= g.x1; t += step) {
+      const x = g.X(t);
+      if (x < g.pad.l + 15 || x > g.W - g.pad.r - 15) continue;
+      ctx.fillText(fmtTime(t, step < 60), x, g.pad.t + g.ph + 6);
+    }
+  }
+
+  draw(series, x0, x1, pal) {
+    this.setLegend(series);
+    const vis = series.filter((s) => !this.hidden.has(s.name));
+    const { ctx, W, H } = this.prepare(null);
+
+    // y range
+    let ymax = 0;
+    for (const s of vis) for (const p of s.pts) if (p[0] >= x0 && p[0] <= x1 && p[1] != null && p[1] > ymax) ymax = p[1];
+    if (this.def.max != null && ymax <= this.def.max) ymax = this.def.max;
+    const ticks = niceTicks(ymax || 1);
+    ymax = ticks[ticks.length - 1];
+
+    const labels = ticks.map((t) => fmt(t, this.def.unit, true));
+    const padL = Math.ceil(Math.max(...labels.map((l) => ctx.measureText(l).width))) + 10;
+    const pad = { l: padL, r: 10, t: 8, b: 22 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    const X = (t) => pad.l + (x1 > x0 ? (t - x0) / (x1 - x0) * pw : 0);
+    const Y = (v) => pad.t + ph - v / ymax * ph;
+    this.geo = { kind: "lines", x0, x1, pad, pw, ph, X, Y, vis, W, H, ymax };
+
+    // grid + y labels
+    ctx.fillStyle = pal.ink2;
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    ticks.forEach((t, i) => {
+      const y = Math.round(Y(t)) + 0.5;
+      ctx.strokeStyle = i === 0 ? pal.axis : pal.grid;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(pad.l, y); ctx.lineTo(W - pad.r, y); ctx.stroke();
+      ctx.fillText(labels[i], pad.l - 6, y);
+    });
+    this.timeAxis(ctx, this.geo, pal);
+
+    // lines
+    ctx.lineJoin = "round"; ctx.lineCap = "round";
+    ctx.lineWidth = vis.length > 8 ? 1.5 : 2;
+    for (const s of vis.slice().reverse()) {   // first series on top
+      const pts = decimate(s.pts, x0, x1, pw);
+      ctx.strokeStyle = s.color;
+      ctx.beginPath();
+      let pen = false, prev = null, run = [];
+      const lone = [];                          // isolated points (no line through them): drawn as dots
+      for (const p of pts) {
+        if (p[1] == null || (prev && p[0] - prev[0] > s.gap)) { pen = false; }
+        if (p[1] != null) {
+          const x = X(p[0]), y = Y(Math.min(p[1], ymax));
+          if (pen) ctx.lineTo(x, y); else { if (run.length === 1) lone.push(run[0]); run = []; ctx.moveTo(x, y); }
+          run.push([x, y]);
+          pen = true;
+        }
+        prev = p;
+      }
+      if (run.length === 1) lone.push(run[0]);
+      ctx.stroke();
+      for (const [x, y] of lone) {
+        ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI);
+        ctx.fillStyle = s.color; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = pal.surface; ctx.stroke();
+      }
+      ctx.lineWidth = vis.length > 8 ? 1.5 : 2;
+    }
+
+    if (!vis.some((s) => s.pts.some((p) => p[1] != null && p[0] >= x0 && p[0] <= x1))) {
+      ctx.fillStyle = pal.ink2; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("No data in this window", pad.l + pw / 2, pad.t + ph / 2);
+    }
+    if (this.lastPointer) this.hover(this.lastPointer);
+  }
+
+  // one row per core, colour = busy % (sequential ramp)
+  drawHeatmap(samples, x0, x1, pal) {
+    const lk = "heat|" + pal.seq.join(",");
+    if (this.legendKey !== lk) {
+      this.legendKey = lk;
+      const sp = el("span", { class: "scale-key" });
+      const bar = el("i", { class: "scale" });
+      bar.style.background = `linear-gradient(to right, ${pal.seq.join(",")})`;
+      sp.append(document.createTextNode("Idle"), bar, document.createTextNode("100 % busy"));
+      this.legend.replaceChildren(sp);
+    }
+
+    const vis = samples.filter((d) => d.cores && d.ts >= x0 && d.ts - (d.dt || 0) <= x1);
+    const n = vis.reduce((m, d) => Math.max(m, d.cores.length), 0);
+    const { ctx, W, H } = this.prepare(n > 40 ? Math.min(640, n * 4 + 30) : null);
+
+    const padL = Math.ceil(ctx.measureText("cpu" + Math.max(0, n - 1)).width) + 10;
+    const pad = { l: padL, r: 10, t: 8, b: 22 };
+    const pw = W - pad.l - pad.r, ph = H - pad.t - pad.b;
+    const X = (t) => pad.l + (x1 > x0 ? (t - x0) / (x1 - x0) * pw : 0);
+    const rowH = n ? ph / n : ph;
+    this.geo = { kind: "heat", x0, x1, pad, pw, ph, X, W, H, rowH, n, vis };
+
+    if (!n) {
+      ctx.fillStyle = pal.ink2; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.fillText("No per-core data (the monitor was started with -c)", pad.l + pw / 2, pad.t + ph / 2);
+      this.timeAxis(ctx, this.geo, pal);
+      return;
+    }
+
+    // cells: every sample covers [ts - dt, ts]
+    const gap = rowH >= 6 ? 1 : 0;                      // surface gap between rows when they are tall enough
+    for (const d of vis) {
+      const xa = Math.max(pad.l, X(d.ts - (d.dt || 0)));
+      const xb = Math.min(pad.l + pw, X(d.ts));
+      const w = Math.max(1, xb - xa + 0.5);
+      for (let i = 0; i < d.cores.length; i++) {
+        const v = d.cores[i];
+        if (v == null) continue;
+        ctx.fillStyle = seqColor(v / 100, pal.seq);
+        ctx.fillRect(xa, pad.t + i * rowH, w, rowH - gap);
+      }
+    }
+
+    // core labels (only the ones that fit)
+    ctx.fillStyle = pal.ink2;
+    ctx.textAlign = "right"; ctx.textBaseline = "middle";
+    const every = Math.max(1, Math.ceil(13 / rowH));
+    for (let i = 0; i < n; i += every) ctx.fillText("cpu" + i, pad.l - 6, pad.t + (i + 0.5) * rowH);
+    this.timeAxis(ctx, this.geo, pal);
+    if (this.lastPointer) this.hover(this.lastPointer);
+  }
+
+  hover(e) {
+    this.lastPointer = { clientX: e.clientX, clientY: e.clientY };
+    const g = this.geo;
+    if (!g) return;
+    const rect = this.over.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    if (mx < g.pad.l || mx > g.pad.l + g.pw) { this.unhover(); return; }
+    const t = g.x0 + (mx - g.pad.l) / g.pw * (g.x1 - g.x0);
+    const pal = palette();
+    const dpr = window.devicePixelRatio || 1;
+    const ctx = this.over.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, g.W, g.H);
+
+    if (g.kind === "heat") { this.hoverHeat(ctx, g, t, my, pal, rect); return; }
+
+    // nearest sample of every series
+    let snap = null;
+    const rows = [];
+    for (const s of g.vis) {
+      const p = nearest(s.pts, t);
+      if (!p || p[0] < g.x0 || p[0] > g.x1 || Math.abs(p[0] - t) > Math.max(s.gap, (g.x1 - g.x0) / g.pw * 8)) continue;
+      if (snap == null || Math.abs(p[0] - t) < Math.abs(snap - t)) snap = p[0];
+      rows.push({ s, p });
+    }
+    if (snap == null) { this.tip.style.display = "none"; return; }
+
+    const x = Math.round(g.X(snap)) + 0.5;
+    ctx.strokeStyle = pal.axis; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, g.pad.t); ctx.lineTo(x, g.pad.t + g.ph); ctx.stroke();
+    for (const { s, p } of rows) {
+      if (p[1] == null) continue;
+      ctx.beginPath(); ctx.arc(g.X(p[0]), g.Y(Math.min(p[1], g.ymax)), 4, 0, 2 * Math.PI);
+      ctx.fillStyle = s.color; ctx.fill();
+      ctx.lineWidth = 2; ctx.strokeStyle = pal.surface; ctx.stroke();
+    }
+
+    // tooltip: values first, series name after
+    this.tip.replaceChildren(el("div", { class: "t" }, fmtTime(snap)));
+    for (const { s, p } of rows) {
+      const row = el("div", { class: "row" });
+      const k = el("i", { class: "key" }); k.style.background = s.color;
+      row.append(k, el("b", null, fmt(p[1], this.def.unit)), el("span", { class: "n" }, s.name));
+      this.tip.appendChild(row);
+    }
+    this.placeTip(rect, x);
+  }
+
+  hoverHeat(ctx, g, t, my, pal, rect) {
+    // sample whose interval contains t (or the nearest one)
+    let best = null;
+    for (const d of g.vis) {
+      if (d.ts - (d.dt || 0) <= t && t <= d.ts) { best = d; break; }
+      if (!best || Math.abs(d.ts - t) < Math.abs(best.ts - t)) best = d;
+    }
+    const core = Math.floor((my - g.pad.t) / g.rowH);
+    if (!best || core < 0 || core >= g.n) { this.tip.style.display = "none"; return; }
+
+    const xa = Math.max(g.pad.l, g.X(best.ts - (best.dt || 0)));
+    const xb = Math.min(g.pad.l + g.pw, g.X(best.ts));
+    ctx.strokeStyle = pal.ink; ctx.lineWidth = 1.5;
+    ctx.strokeRect(xa, g.pad.t + core * g.rowH, Math.max(2, xb - xa), Math.max(2, g.rowH - (g.rowH >= 6 ? 1 : 0)));
+
+    const v = best.cores[core];
+    this.tip.replaceChildren(el("div", { class: "t" }, fmtTime(best.ts)));
+    const r1 = el("div", { class: "row" });
+    const k = el("i", { class: "key cell" }); k.style.background = seqColor((v || 0) / 100, pal.seq);
+    r1.append(k, el("b", null, fmt(v, "%")), el("span", { class: "n" }, "cpu" + core));
+    const r2 = el("div", { class: "row" });
+    const k2 = el("i", { class: "key cell" }); k2.style.background = seqColor((best.cpu || 0) / 100, pal.seq);
+    r2.append(k2, el("b", null, fmt(best.cpu, "%")), el("span", { class: "n" }, "all cores"));
+    this.tip.append(r1, r2);
+    this.placeTip(rect, xb);
+  }
+
+  placeTip(rect, x) {
+    this.tip.style.display = "block";
+    const cardRect = this.card.getBoundingClientRect();
+    const tw = this.tip.offsetWidth;
+    let left = rect.left - cardRect.left + x + 14;
+    if (left + tw > cardRect.width - 4) left = rect.left - cardRect.left + x - tw - 14;
+    this.tip.style.left = Math.max(4, left) + "px";
+    this.tip.style.top = (rect.top - cardRect.top + 4) + "px";
+  }
+
+  unhover() {
+    this.lastPointer = null;
+    this.tip.style.display = "none";
+    if (this.geo) {
+      const ctx = this.over.getContext("2d");
+      ctx.clearRect(0, 0, this.over.width, this.over.height);
+    }
+  }
+}
+
+function niceTicks(max) {
+  const raw = max / 4;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => raw <= s);
+  const out = [];
+  for (let v = 0; v < max + step * 0.999; v += step) out.push(+v.toPrecision(12));
+  return out.length > 1 ? out : [0, step];
+}
+
+function nearest(pts, t) {
+  if (!pts.length) return null;
+  let lo = 0, hi = pts.length - 1;
+  while (lo < hi) { const m = (lo + hi) >> 1; if (pts[m][0] < t) lo = m + 1; else hi = m; }
+  if (lo > 0 && Math.abs(pts[lo - 1][0] - t) < Math.abs(pts[lo][0] - t)) lo--;
+  return pts[lo];
+}
+
+// keeps min and max of every pixel column so peaks are never lost
+function decimate(pts, x0, x1, pw) {
+  let a = 0;
+  while (a < pts.length && pts[a][0] < x0) a++;
+  if (a > 0) a--;
+  let b = pts.length;
+  while (b > a && pts[b - 1][0] > x1) b--;
+  if (b < pts.length) b++;
+  const view = pts.slice(a, b);
+  if (view.length <= pw * 2) return view;
+  const out = [];
+  const bw = (x1 - x0) / pw;
+  let i = 0;
+  while (i < view.length) {
+    const col = Math.floor((view[i][0] - x0) / bw);
+    let mn = null, mx = null, nul = null;
+    while (i < view.length && Math.floor((view[i][0] - x0) / bw) === col) {
+      const p = view[i++];
+      if (p[1] == null) { nul = p; continue; }
+      if (!mn || p[1] < mn[1]) mn = p;
+      if (!mx || p[1] > mx[1]) mx = p;
+    }
+    if (nul && !mn) out.push(nul);
+    if (mn && mx) { if (mn[0] <= mx[0]) out.push(mn, mx); else out.push(mx, mn); if (mn === mx) out.pop(); }
+  }
+  return out;
+}
+
+// ... Rendering ............................................................
+
+let charts = [];
+let chartsFor = null;
+
+function colorOf(i, pal) { return i < 8 ? pal.series[i] : pal.other; }
+
+function seriesGap(h) {
+  const iv = h.meta?.interval || (h.s.length > 1 ? h.s[1].ts - h.s[0].ts : 1);
+  return Math.max(3 * iv, 2);
+}
+
+function timeRange(hosts) {
+  let lo = Infinity, hi = -Infinity;
+  for (const h of hosts) if (h.s.length) { lo = Math.min(lo, h.s[0].ts - (h.s[0].dt || 0)); hi = Math.max(hi, h.s[h.s.length - 1].ts); }
+  if (!isFinite(hi)) return null;
+  if (state.win > 0) lo = Math.max(lo, hi - state.win);
+  if (hi - lo < 1) lo = hi - 1;
+  return [lo, hi];
+}
+
+function anyGroups(hosts) { return hosts.some((h) => h.last && h.last.groups && h.last.groups.length); }
+function anyXpn(hosts) { return hosts.some((h) => h.hasXpn); }
+
+function buildCharts() {
+  const scope = state.selected === "__all__" ? [...state.hosts.values()] : [state.hosts.get(state.selected)].filter(Boolean);
+  const hasGroups = anyGroups(scope), hasXpn = anyXpn(scope);
+  const xpnOnly = scope.length > 0 && scope.every((h) => h.meta?.mode === "xpn");    // xpn_monitor -x
+  const key = state.selected + "|" + hasGroups + "|" + hasXpn + "|" + xpnOnly;
+  if (key === chartsFor) return;
+  chartsFor = key;
+  const defs = state.selected === "__all__" ? ALL_CHARTS : NODE_CHARTS;
+  charts = defs.filter((d) => {
+    if (d.needs === "xpn") return hasXpn;
+    if (xpnOnly) return false;
+    if (d.needs === "groups" || (d.dyn && d.dyn.startsWith("g"))) return hasGroups;
+    return true;
+  }).map((d) => new Chart(d));
+  $("charts").replaceChildren(...charts.map((c) => c.card));
+}
+
+function render() {
+  if (!state.dirty || state.paused) return;
+  state.dirty = false;
+  const hasData = state.hosts.size > 0;
+  $("empty").hidden = hasData;
+  $("nodesBlock").hidden = !hasData;
+  if (!hasData) return;
+
+  buildCharts();
+  renderNodes();
+  renderProcs();
+  renderXpn();
+
+  const pal = palette();
+  if (state.selected === "__all__") {
+    const hosts = state.order.map((n) => state.hosts.get(n));
+    const range = timeRange(hosts);
+    if (!range) return;
+    for (const c of charts) {
+      const series = state.order.map((name, i) => {
+        const h = state.hosts.get(name);
+        return { name, color: colorOf(i, pal), gap: seriesGap(h), pts: h.s.map((d) => [d.ts, d[c.def.key] ?? null]) };
+      });
+      c.draw(series, range[0], range[1], pal);
+    }
+  } else {
+    const h = state.hosts.get(state.selected);
+    if (!h) return;
+    const range = timeRange([h]);
+    if (!range) return;
+    const gap = seriesGap(h);
+    for (const c of charts) {
+      if (c.mode() === "cores") { c.drawHeatmap(h.s, range[0], range[1], pal); continue; }
+      let series;
+      if (c.def.dyn) {
+        const names = h.keys[c.def.keysFrom || c.def.dyn] || [];
+        const z = c.def.zeroIf;
+        series = names.map((n, i) => ({ name: n, color: colorOf(i, pal), gap,
+          pts: h.s.map((d) => [d.ts, d[c.def.dyn][n] ?? (z && d[z] != null ? 0 : null)]) }));
+      } else {
+        series = c.def.series.map(([n, k], i) => ({ name: n, color: colorOf(i, pal), gap, pts: h.s.map((d) => [d.ts, d[k] ?? null]) }));
+      }
+      c.draw(series, range[0], range[1], pal);
+    }
+  }
+}
+
+function hostStatus(h) {
+  if (h.end) {
+    let txt = "Finished";
+    if (h.end.reason === "command_exit") txt += h.end.exit_code != null ? ` (exit code ${h.end.exit_code})` : h.end.exit_signal != null ? ` (signal ${h.end.exit_signal})` : "";
+    return { cls: "", txt };
+  }
+  if (!state.live || !h.last) return { cls: "", txt: "Saved data" };
+  const age = Date.now() / 1000 - h.last.ts;
+  const iv = h.meta?.interval || 1;
+  if (age < Math.max(5, 4 * iv)) return { cls: "good", txt: "Live" };
+  return { cls: "warning", txt: `No data for ${fmtDur(age)}` };
+}
+
+function renderNodes() {
+  const pal = palette();
+  const body = $("nodesBody");
+  body.replaceChildren();
+  state.order.forEach((name, i) => {
+    const h = state.hosts.get(name);
+    const d = h.s.length ? h.s[h.s.length - 1] : {};
+    const tr = el("tr", { class: "click" + (state.selected === name ? " sel" : "") });
+    const first = el("td");
+    if (state.selected === "__all__") { const k = el("i", { class: "key" }); k.style.background = colorOf(i, pal); first.appendChild(k); }
+    first.appendChild(document.createTextNode(name));
+    const st = hostStatus(h);
+    const stc = el("td", { class: "l" });
+    stc.append(el("span", { class: "dot " + st.cls }), document.createTextNode(" " + st.txt));
+    const nprocs = h.last?.procs ? h.last.procs.length : null;
+    const dur = h.s.length ? h.s[h.s.length - 1].ts - h.s[0].ts + (h.s[0].dt || 0) : null;
+    tr.append(first, stc,
+      el("td", null, fmt(d.cpu, "%")), el("td", null, fmt(d.memPct, "%")), el("td", null, fmt(d.load1, "")),
+      el("td", null, fmt(d.dRead, "B/s")), el("td", null, fmt(d.dWrite, "B/s")),
+      el("td", null, fmt(d.nRx, "B/s")), el("td", null, fmt(d.nTx, "B/s")),
+      el("td", null, nprocs == null ? "–" : String(nprocs)), el("td", null, fmtDur(dur)));
+    tr.addEventListener("click", () => select(state.selected === name ? "__all__" : name));
+    body.appendChild(tr);
+  });
+
+  const meta = $("metaInfo");
+  const h = state.hosts.get(state.selected);
+  if (!h || !h.meta) { meta.hidden = true; return; }
+  const m = h.meta;
+  meta.hidden = false;
+  meta.replaceChildren();
+  const parts = m.mode === "xpn"
+    ? [["Mode", "XPN counters only (xpn_monitor -x)"], ["Kernel", m.kernel], ["Interval", m.interval + " s"]]
+    : [["Kernel", m.kernel], ["CPUs", m.ncpus], ["RAM", fmt(m.mem_total, "B")], ["Interval", m.interval + " s"]];
+  if (m.cmd) parts.push(["Command", m.cmd.join(" ")]);
+  for (const [k, v] of Object.entries(m.tags || {})) parts.push([k, v]);
+  parts.forEach(([k, v], i) => {
+    if (i) meta.appendChild(document.createTextNode("   ·   "));
+    meta.append(document.createTextNode(k + ": "), el("code", null, String(v)));
+  });
+}
+
+// ... XPN profile (same rules as xpn_monitor_viewer.py --summary) .............
+
+const SIZE_BUCKETS = ["≤4K", "≤16K", "≤64K", "≤256K", "≤1M", "≤4M", "≤16M", ">16M"];
+
+function xpnAggregate(hosts, x0, x1, role) {
+  let a = null;
+  for (const h of hosts) for (const d of h.s) {
+    if (d.ts < x0 || d.ts > x1 || !d.xa || !d.xa[role]) continue;
+    const v = d.xa[role];
+    a ||= { t: {}, rb: 0, wb: 0, rs: Array(8).fill(0), ws: Array(8).fill(0), err: 0, inflight_max: 0 };
+    for (const [k, x] of Object.entries(v.t)) a.t[k] = (a.t[k] || 0) + (x || 0);
+    a.rb += v.rb; a.wb += v.wb; a.err += v.err;
+    a.inflight_max = Math.max(a.inflight_max, v.inflight_max);
+    for (let i = 0; i < 8; i++) { a.rs[i] += v.rs[i] || 0; a.ws[i] += v.ws[i] || 0; }
+    if (v.pat) {
+      a.pat ||= {};
+      for (const [kind, x] of Object.entries(v.pat)) {
+        const t = (a.pat[kind] ||= {});
+        for (const [k, n] of Object.entries(x)) t[k] = (t[k] || 0) + n;
+      }
+    }
+  }
+  return a;
+}
+
+const share = (p, w) => (w ? 100 * p / w : 0);
+const r0 = (v) => Math.round(v) + "%";
+
+function xpnProfile(cli, srv) {
+  const out = [], main = cli || srv, t = main.t;
+  if (cli && cli.t.procs) {
+    const b = share(cli.t.busy || 0, cli.t.procs);
+    const why = `the XPN clients spend ${r0(b)} of their time inside XPN calls`;
+    out.push(b >= 60 ? ["I/O-bound", why] : b >= 25 ? ["Mixed I/O and compute", why] : ["Compute-bound", why]);
+  } else if (srv && srv.t.procs) {
+    out.push([`Server busy ${r0(share(srv.t.busy || 0, srv.t.procs))}`, "no XPN client in this scope: load of the xpn_server (time with requests in progress)"]);
+  }
+  const rt = t.read || 0, wt = t.write || 0, mt = t.meta || 0, opt = rt + wt + mt + (t.other || 0);
+  const bytes = `${fmt(main.rb, "B")} read, ${fmt(main.wb, "B")} written`;
+  if (opt > 0) {
+    if (share(mt, opt) >= 50) out.push(["Metadata-intensive", `${r0(share(mt, opt))} of the XPN time is metadata (open, close, stat, mkdir, readdir, …)`]);
+    if (share(wt, rt + wt) >= 70) out.push(["Write-dominated", `writes take ${r0(share(wt, rt + wt))} of the data time (${bytes})`]);
+    else if (share(rt, rt + wt) >= 70) out.push(["Read-dominated", `reads take ${r0(share(rt, rt + wt))} of the data time (${bytes})`]);
+    else if (rt + wt > 0) out.push(["Mixed read/write", `reads ${r0(share(rt, rt + wt))} / writes ${r0(share(wt, rt + wt))} of the data time (${bytes})`]);
+  }
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  const nreq = sum(main.rs) + sum(main.ws);
+  if (nreq) {
+    const avg = (main.rb + main.wb) / nreq;
+    const small = share(sum(main.rs.slice(0, 3)) + sum(main.ws.slice(0, 3)), nreq);
+    if (avg < 65536) out.push(["Small requests", `average request ${fmt(avg, "B")}, ${r0(small)} of the requests ≤ 64 KB`]);
+    else if (avg >= 1048576) out.push(["Large requests", `average request ${fmt(avg, "B")}`]);
+    else out.push(["Medium requests", `average request ${fmt(avg, "B")}`]);
+  }
+  if (srv) {
+    const st = srv.t.storage || 0, nt = srv.t.net || 0;
+    if (st + nt > 0) {
+      if (share(st, st + nt) >= 65) out.push(["Storage-bound", `the xpn_server spends ${r0(share(st, st + nt))} of its I/O time in the local storage`]);
+      else if (share(nt, st + nt) >= 65) out.push(["Network-bound", `the xpn_server spends ${r0(share(nt, st + nt))} of its I/O time in the network`]);
+      else out.push(["Storage and network balanced", `xpn_server: storage ${r0(share(st, st + nt))}, network ${r0(share(nt, st + nt))} of its I/O time`]);
+    }
+  }
+  for (const kind of ["read", "write"]) {
+    const a = cli?.pat?.[kind];
+    if (!a || a.n < 1) continue;
+    const nf = a.n - a.first;
+    const sq = share(a.seq, nf), st = share(a.str, nf), rd = share(a.rnd, nf);
+    const pat = sq >= 70 ? "sequential" : st >= 50 ? "strided" : rd >= 50 ? "random" : "mixed pattern";
+    out.push([`${kind === "read" ? "Reads" : "Writes"} ${pat}`,
+      `${Math.round(a.n)} requests of ${fmt(a.bytes / a.n, "B")} on average; sequential ${r0(sq)}, strided ${r0(st)}, random ${r0(rd)}; ` +
+      `aligned to the block ${r0(share(a.aligned, a.n))}; ${(a.servers / a.n).toFixed(1)} servers per request`]);
+  }
+  const err = (cli?.err || 0) + (srv?.err || 0);
+  if (err >= 1) out.push(["Errors", `${Math.round(err)} XPN operations failed`]);
+  return out;
+}
+
+function renderXpn() {
+  const all = state.selected === "__all__";
+  const hosts = all ? state.order.map((n) => state.hosts.get(n)) : [state.hosts.get(state.selected)].filter(Boolean);
+  const range = anyXpn(hosts) ? timeRange(hosts) : null;
+  const cli = range && xpnAggregate(hosts, range[0], range[1] + 1e-9, "cli");
+  const srv = range && xpnAggregate(hosts, range[0], range[1] + 1e-9, "srv");
+  $("xpnBlock").hidden = !(cli || srv);
+  if (!cli && !srv) return;
+  $("xpnScope").textContent = all ? "all nodes" : state.selected;
+  $("xpnProfile").replaceChildren(...xpnProfile(cli, srv).map(([label, why]) => {
+    const li = el("li");
+    li.append(el("b", null, label), el("span", null, why));
+    return li;
+  }));
+  const lines = [];
+  for (const [name, a] of [["Clients", cli], ["Server", srv]]) {
+    if (!a) continue;
+    const b = a.t.busy || 0;
+    const sizes = (h) => h.map((n, i) => (n ? `${SIZE_BUCKETS[i]}: ${Math.round(n)}` : "")).filter(Boolean).join("  ") || "–";
+    lines.push(`${name}: busy ${r0(share(b, a.t.procs))} · time read ${r0(share(a.t.read || 0, b))}, write ${r0(share(a.t.write || 0, b))}, ` +
+      `metadata ${r0(share(a.t.meta || 0, b))}` + (name === "Server" ? ` · storage ${r0(share(a.t.storage || 0, b))}, network ${r0(share(a.t.net || 0, b))}` : "") +
+      ` · ${fmt(a.rb, "B")} read, ${fmt(a.wb, "B")} written · up to ${a.inflight_max} requests in parallel`);
+    lines.push(`${name} request sizes — read: ${sizes(a.rs)} · write: ${sizes(a.ws)}`);
+  }
+  $("xpnRoles").replaceChildren(...lines.map((l) => el("div", null, l)));
+}
+
+function renderProcs() {
+  const h = state.hosts.get(state.selected);
+  const procs = h?.last?.procs;
+  $("procBlock").hidden = !(procs && procs.length);
+  if (!procs || !procs.length) return;
+  $("procHost").textContent = state.selected;
+  const body = $("procBody");
+  body.replaceChildren();
+  for (const p of procs.slice().sort((a, b) => (b.cpu_pct || 0) - (a.cpu_pct || 0)).slice(0, 200)) {
+    const tr = el("tr");
+    tr.append(el("td", { class: "l" }, String(p.pid)), el("td", { class: "l" }, p.name), el("td", { class: "l" }, p.group),
+      el("td", { class: "l" }, p.state), el("td", null, fmt(p.cpu_pct, "%")), el("td", null, fmt(p.rss, "B")),
+      el("td", null, String(p.threads)), el("td", null, p.fds == null ? "–" : String(p.fds)),
+      el("td", null, fmt(p.read_Bps, "B/s")), el("td", null, fmt(p.write_Bps, "B/s")),
+      el("td", null, fmt(p.rchar_Bps, "B/s")), el("td", null, fmt(p.wchar_Bps, "B/s")), el("td", null, fmt(p.majflt_per_s, "")));
+    body.appendChild(tr);
+  }
+}
+
+function select(name) {
+  state.selected = name;
+  $("node").value = name;
+  for (const c of charts) c.unhover();
+  state.dirty = true;
+  render();
+}
+
+// ... Live connection ......................................................
+
+function setStatus(cls, txt) {
+  const s = $("status");
+  s.replaceChildren(el("span", { class: "dot " + cls }), el("span", null, txt));
+}
+
+async function connect() {
+  if (!location.protocol.startsWith("http")) { setStatus("", "File mode (no server)"); return; }
+  try {
+    const r = await fetch("api/snapshot?max=20000");
+    const snap = await r.json();
+    for (const [host, h] of Object.entries(snap.hosts)) {
+      if (h.meta) addRecord(h.meta);
+      for (const s of h.samples) addRecord(s);
+      if (h.end) addRecord(h.end);
+      if (!state.hosts.has(host)) addRecord({ host, type: "meta" });
+    }
+    state.seq = snap.seq;
+  } catch (e) {
+    setStatus("warning", "Cannot reach the viewer");
+    return;
+  }
+  state.live = true;
+  state.dirty = true;
+  render();
+  stream();
+}
+
+function stream() {
+  const es = new EventSource("api/events?since=" + state.seq);
+  es.onopen = () => setStatus("good", "Live");
+  es.onmessage = (ev) => {
+    if (ev.lastEventId) state.seq = Math.max(state.seq, +ev.lastEventId);
+    try { addRecord(JSON.parse(ev.data)); } catch (e) {}
+  };
+  es.onerror = () => {               // reconnect from our own position (no duplicates)
+    es.close();
+    setStatus("warning", "Reconnecting…");
+    setTimeout(stream, 2000);
+  };
+}
+
+// ... Files (offline) ......................................................
+
+async function loadFiles(files) {
+  for (const f of files) parseText(await f.text());
+  state.dirty = true;
+  render();
+}
+
+$("openBtn").addEventListener("click", () => $("file").click());
+$("file").addEventListener("change", (e) => loadFiles(e.target.files));
+document.addEventListener("dragover", (e) => { e.preventDefault(); document.body.classList.add("drag"); });
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("drag"); });
+document.addEventListener("drop", (e) => { e.preventDefault(); document.body.classList.remove("drag"); loadFiles(e.dataTransfer.files); });
+
+$("node").addEventListener("change", (e) => select(e.target.value));
+$("win").addEventListener("change", (e) => { state.win = +e.target.value; state.dirty = true; render(); });
+$("pause").addEventListener("click", (e) => {
+  state.paused = !state.paused;
+  e.target.setAttribute("aria-pressed", String(state.paused));
+  e.target.textContent = state.paused ? "Resume" : "Pause";
+  if (!state.paused) { state.dirty = true; render(); }
+});
+window.addEventListener("resize", () => { state.dirty = true; });
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { state.dirty = true; render(); });
+
+// theme selector (remembered in this browser)
+function applyTheme(t) {
+  if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+  else document.documentElement.removeAttribute("data-theme");
+  $("theme").value = (t === "light" || t === "dark") ? t : "auto";
+  for (const c of charts) c.legendKey = "";      // legend keys take the new colours
+  state.dirty = true;
+  render();
+}
+$("theme").addEventListener("change", (e) => {
+  try { localStorage.setItem("xpn_monitor_theme", e.target.value); } catch (err) {}
+  applyTheme(e.target.value);
+});
+applyTheme(stored("xpn_monitor_theme", "auto"));
+
+setInterval(() => {
+  if (state.live) state.dirty = true;   // keep the "Live / No data" status up to date
+  render();
+}, 1000);
+
+connect();
+</script>
+</body>
+</html>

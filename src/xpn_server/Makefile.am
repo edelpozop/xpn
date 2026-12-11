@@ -53,6 +53,7 @@ BASE_OBJECTS=		@top_srcdir@/src/base/darray.c \
 			@top_srcdir@/src/base/service_socket.c \
 			@top_srcdir@/src/base/syscall_proxies.c \
 			@top_srcdir@/src/base/filesystem.c \
+			@top_srcdir@/src/base/xpn_stats.c \
 			@top_srcdir@/src/base/workers.c \
 			@top_srcdir@/src/base/workers_ondemand.c \
 			@top_srcdir@/src/base/workers_pool.c \

@@ -88,6 +88,11 @@
          xpn_file_table[i]->block_size = xpn_file_table[i]->part->block_size;
          xpn_file_table[i]->mdata = mdata;
          xpn_file_table[i]->data_vfh = vfh;
+         xpn_stats_file_open(&xpn_file_table[i]->stats, flags,
+                             (mdata->type == XPN_DIR) || (O_DIRECTORY == (flags & O_DIRECTORY)), (uint64_t)mdata->file_size);
+         xpn_stats_partition(xpn_file_table[i]->part->id, xpn_file_table[i]->part->name, xpn_file_table[i]->part->block_size,
+                             xpn_file_table[i]->part->replication_level, xpn_file_table[i]->part->data_nserv,
+                             xpn_file_table[i]->part->local_serv);
 
          res = i;
          XPN_DEBUG_END_ARGS1(path);
@@ -483,6 +488,9 @@
          xpn_file_table[fd]->links--;
          if (xpn_file_table[fd]->links == 0)
          {
+             if (xpn_file_table[fd]->type != XPN_DIR && O_DIRECTORY != (xpn_file_table[fd]->flags & O_DIRECTORY)) {
+                 xpn_stats_file_close(&xpn_file_table[fd]->stats, (uint64_t)xpn_file_table[fd]->mdata->file_size);
+             }
              for (i = 0; i < xpn_file_table[fd]->data_vfh->n_nfih; i++)
              {
                  if (xpn_file_table[fd]->data_vfh->nfih[i] != NULL)

@@ -22,6 +22,7 @@
 /* ... Include / Inclusion ........................................... */
 
 #include "xpn_server_comm.h"
+#include "base/xpn_stats.h"
 
 /* ... Functions / Funciones ......................................... */
 
@@ -194,6 +195,7 @@ ssize_t xpn_server_comm_write_data(int server_type, void* sd, char* data, ssize_
                                    __attribute__((__unused__)) int tag_client_id)
 {
     ssize_t ret = -1;
+    uint64_t stats_t0 = xpn_stats_t0();
 
     switch (server_type) {
 #ifdef ENABLE_MPI_SERVER
@@ -216,6 +218,7 @@ ssize_t xpn_server_comm_write_data(int server_type, void* sd, char* data, ssize_
             break;
     }
 
+    xpn_stats_layer(XPN_STATS_NET_SEND, stats_t0, ret, (ret > 0) ? (uint64_t)ret : 0);
     return ret;
 }
 
@@ -224,6 +227,7 @@ ssize_t xpn_server_comm_read_data(int server_type, void* sd, char* data, ssize_t
                                   __attribute__((__unused__)) int tag_client_id)
 {
     ssize_t ret = -1;
+    uint64_t stats_t0 = xpn_stats_t0();
 
     switch (server_type) {
 #ifdef ENABLE_MPI_SERVER
@@ -246,6 +250,7 @@ ssize_t xpn_server_comm_read_data(int server_type, void* sd, char* data, ssize_t
             break;
     }
 
+    xpn_stats_layer(XPN_STATS_NET_RECV, stats_t0, ret, (ret > 0) ? (uint64_t)ret : 0);
     return ret;
 }
 

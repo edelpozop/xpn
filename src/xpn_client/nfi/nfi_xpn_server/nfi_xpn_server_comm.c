@@ -22,6 +22,7 @@
 /* ... Include / Inclusion ........................................... */
 
 #include "nfi_xpn_server_comm.h"
+#include "base/xpn_stats.h"
 
 #ifdef ENABLE_MPI_SERVER
 #include "nfi_mpi_server_comm.h"
@@ -194,6 +195,7 @@ ssize_t nfi_xpn_server_comm_write_data(struct nfi_xpn_server* params, __attribut
                                        ssize_t size)
 {
     ssize_t ret = -1;
+    uint64_t stats_t0 = xpn_stats_t0();
     XPN_PROFILER_DEFAULT_BEGIN();
 
     switch (params->server_type) {
@@ -215,6 +217,7 @@ ssize_t nfi_xpn_server_comm_write_data(struct nfi_xpn_server* params, __attribut
             break;
     }
 
+    xpn_stats_layer(XPN_STATS_NET_SEND, stats_t0, ret, (ret > 0) ? (uint64_t)ret : 0);
     XPN_PROFILER_DEFAULT_END_CUSTOM("%s, %ld", params->srv_name, size);
     return ret;
 }
@@ -223,6 +226,7 @@ ssize_t nfi_xpn_server_comm_read_data(struct nfi_xpn_server* params, __attribute
                                       ssize_t size)
 {
     ssize_t ret = -1;
+    uint64_t stats_t0 = xpn_stats_t0();
     XPN_PROFILER_DEFAULT_BEGIN();
 
     switch (params->server_type) {
@@ -244,6 +248,7 @@ ssize_t nfi_xpn_server_comm_read_data(struct nfi_xpn_server* params, __attribute
             break;
     }
 
+    xpn_stats_layer(XPN_STATS_NET_RECV, stats_t0, ret, (ret > 0) ? (uint64_t)ret : 0);
     XPN_PROFILER_DEFAULT_END_CUSTOM("%s, %ld", params->srv_name, size);
     return ret;
 }

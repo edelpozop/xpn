@@ -26,9 +26,56 @@
 /* ... Global vars. / Variables globales ............................. */
 
 // extern pthread_mutex_t global_mt;
+#include "base/xpn_stats.h"
+
 extern void XpnShowFileTable();
 
 /* ... Functions / Funciones ......................................... */
+
+// statistics of a data request (xpn_stats): kind, and the requests sent to every server
+static void xpn_rw_stats(int fd, int kind, off_t offset, ssize_t done, int nsub, const struct xpn_stats_sub* sub)
+{
+    if (xpn_stats_shm == NULL || done <= 0) {
+        return;
+    }
+    xpn_stats_access(xpn_file_table[fd]->part->id, kind, &xpn_file_table[fd]->stats, (uint64_t)offset, (uint64_t)done,
+                     (uint64_t)xpn_file_table[fd]->block_size, nsub, sub);
+}
+
+static void xpn_rw_stats_io(int fd, int kind, off_t offset, ssize_t done, int n, struct nfi_worker_io** io, int* ion)
+{
+    if (xpn_stats_shm == NULL || done <= 0) {
+        return;
+    }
+    struct xpn_stats_sub* sub = malloc(sizeof(struct xpn_stats_sub) * (n > 0 ? n : 1));
+    if (sub == NULL) {
+        return;
+    }
+    int m = 0;
+    for (int j = 0; j < n; j++) {
+        if (ion[j] <= 0) continue;
+        sub[m].server = j;
+        sub[m].reqs = (uint64_t)ion[j];
+        sub[m].bytes = 0;
+        for (int k = 0; k < ion[j]; k++) {
+            sub[m].bytes += io[j][k].size;
+        }
+        m++;
+    }
+    xpn_rw_stats(fd, kind, offset, done, m, sub);
+    free(sub);
+}
+
+// accumulate one request to a server (sread / swrite)
+#define XPN_RW_SUB(sub, nsub, serv, sz)                                         \
+    do {                                                                        \
+        if ((nsub) > 0 && (sub)[(nsub) - 1].server == (serv)) {                 \
+            (sub)[(nsub) - 1].bytes += (sz); (sub)[(nsub) - 1].reqs++;          \
+        } else if ((nsub) < (int)(sizeof(sub) / sizeof((sub)[0]))) {            \
+            (sub)[(nsub)].server = (serv); (sub)[(nsub)].bytes = (sz);          \
+            (sub)[(nsub)].reqs = 1; (nsub)++;                                   \
+        }                                                                       \
+    } while (0)
 
 ssize_t xpn_simple_read(int fd, void* buffer, size_t size)
 {
@@ -139,6 +186,8 @@ ssize_t xpn_sread(int fd, const void* buffer, size_t size, off_t offset)
     int l_serv;
     struct nfi_server* servers = NULL;
     int n;
+    struct xpn_stats_sub sub[16];
+    int nsub = 0;
 
     res = -1;
     count = 0;
@@ -183,6 +232,7 @@ ssize_t xpn_sread(int fd, const void* buffer, size_t size, off_t offset)
             count = (0 == count) ? -1 : count;
             goto cleanup_xpn_sread;
         }
+        XPN_RW_SUB(sub, nsub, l_serv, (uint64_t)res);
         count = count + res;
         new_offset = offset + count;
     } while ((size > (size_t)count) && (res > 0));
@@ -192,6 +242,7 @@ ssize_t xpn_sread(int fd, const void* buffer, size_t size, off_t offset)
     }
 
 cleanup_xpn_sread:
+    xpn_rw_stats(fd, XPN_STATS_KIND_READ, offset, count, nsub, sub);
     res = count;
     XPN_DEBUG_END_CUSTOM("%d, %zu, %lld", fd, size, (long long int)offset);
 
@@ -207,6 +258,8 @@ ssize_t xpn_swrite(int fd, const void* buffer, size_t size, off_t offset)
     int l_serv, res_aux;
     struct nfi_server* servers = NULL;
     int n;
+    struct xpn_stats_sub sub[16];
+    int nsub = 0;
 
     XPN_DEBUG_BEGIN_CUSTOM("%d, %zu, %lld", fd, size, (long long int)offset);
 
@@ -251,6 +304,7 @@ ssize_t xpn_swrite(int fd, const void* buffer, size_t size, off_t offset)
                     count = (0 == count) ? -1 : count;
                     goto cleanup_xpn_swrite;
                 }
+                XPN_RW_SUB(sub, nsub, l_serv, (uint64_t)res);
             }
         }
         count = count + res;
@@ -258,6 +312,7 @@ ssize_t xpn_swrite(int fd, const void* buffer, size_t size, off_t offset)
     } while ((size > (size_t)count) && (res > 0));
 
 cleanup_xpn_swrite:
+    xpn_rw_stats(fd, XPN_STATS_KIND_WRITE, offset, count, nsub, sub);
     if (count > 0) {
         xpn_file_table[fd]->offset += count;
 
@@ -375,6 +430,7 @@ ssize_t xpn_pread(int fd, void* buffer, size_t size, off_t offset)
     total = -1;
     if (!err) {
         total = XpnReadGetTotalBytes(res_v, n);
+        xpn_rw_stats_io(fd, XPN_STATS_KIND_READ, offset, total, n, io, ion);
 
         if (total > 0) {
             xpn_file_table[fd]->offset += total;
@@ -499,6 +555,7 @@ ssize_t xpn_pwrite(int fd, const void* buffer, size_t size, off_t offset)
     total = -1;
     if (!err) {
         total = XpnWriteGetTotalBytes(res_v, n, &io, ion, servers) / (xpn_file_table[fd]->part->replication_level + 1);
+        xpn_rw_stats_io(fd, XPN_STATS_KIND_WRITE, offset, total, n, io, ion);
 
         if (total > 0) {
             xpn_file_table[fd]->offset += total;

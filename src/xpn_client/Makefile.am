@@ -29,6 +29,7 @@ BASE_HEADER=			@top_srcdir@/include/base/base_lib.h \
 				@top_srcdir@/include/base/service_socket.h \
 				@top_srcdir@/include/base/syscall_proxies.h \
 				@top_srcdir@/include/base/filesystem.h \
+				@top_srcdir@/include/base/xpn_stats.h \
 				@top_srcdir@/include/base/workers.h \
 				@top_srcdir@/include/base/workers_ondemand.h \
 				@top_srcdir@/include/base/workers_pool.h \
@@ -133,6 +134,7 @@ BASE_OBJECTS=		@top_srcdir@/src/base/darray.c \
 			@top_srcdir@/src/base/service_socket.c \
 			@top_srcdir@/src/base/syscall_proxies.c \
 			@top_srcdir@/src/base/filesystem.c \
+			@top_srcdir@/src/base/xpn_stats.c \
 			@top_srcdir@/src/base/workers.c \
 			@top_srcdir@/src/base/workers_ondemand.c \
 			@top_srcdir@/src/base/workers_pool.c \

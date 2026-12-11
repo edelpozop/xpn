@@ -23,6 +23,8 @@
 
 #include "xpn.h"
 #include "xpn_api_mutex.h"
+#include "base/xpn_stats.h"
+#include "xpn_server/xpn_server_ops.h"
 #include "xpn_client/xpn/xpn_simple/xpn_simple_lib.h"
 
 /* ... Functions / Funciones ......................................... */
@@ -33,9 +35,11 @@ FILE* xpn_fopen(const char* name, const char* mode)
 
     debug_info("[XPN_STDIO] [xpn_fopen] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_fopen(name, mode);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_OPEN_FILE, stats_t0, 0, ret == NULL);
 
     debug_info("[XPN_STDIO] [xpn_fopen] >> End\n");
 
@@ -48,9 +52,11 @@ int xpn_fclose(FILE* fp)
 
     debug_info("[XPN_STDIO] [xpn_fclose] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_fclose(fp);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_CLOSE_FILE, stats_t0, 0, ret != 0);
 
     debug_info("[XPN_STDIO] [xpn_fclose] >> End\n");
 
@@ -63,9 +69,11 @@ size_t xpn_fread(void* ptr, size_t size, size_t nmemb, register FILE* stream)
 
     debug_info("[XPN_STDIO] [xpn_fread] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_fread(ptr, size, nmemb, stream);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_READ_FILE, stats_t0, (uint64_t)ret * size, 0);
 
     debug_info("[XPN_STDIO] [xpn_fread] >> End\n");
 
@@ -78,9 +86,11 @@ size_t xpn_fwrite(const void* ptr, size_t size, size_t nmemb, register FILE* str
 
     debug_info("[XPN_STDIO] [xpn_fwrite] >> Begin\n");
 
+    uint64_t stats_t0 = xpn_stats_begin();
     XPN_API_LOCK();
     ret = xpn_simple_fwrite(ptr, size, nmemb, stream);
     XPN_API_UNLOCK();
+    xpn_stats_end(XPN_SERVER_WRITE_FILE, stats_t0, (uint64_t)ret * size, 0);
 
     debug_info("[XPN_STDIO] [xpn_fwrite] >> End\n");
 

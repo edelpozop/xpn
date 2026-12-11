@@ -327,6 +327,7 @@ AC_CONFIG_FILES([ \
       src/bypass/Makefile \
       src/xpn_server/Makefile \
       src/utils/Makefile \
+      src/xpn_monitor/Makefile \
       test/integrity/xpn/Makefile \
       test/integrity/xpn-iot/Makefile \
       test/integrity/xpn-conf/Makefile \
