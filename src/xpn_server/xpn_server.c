@@ -163,7 +163,15 @@ void xpn_server_dispatcher(struct st_th th)
                                              &(th.tag_client_id));
         if (ret < 0) {
             printf("[TH_ID=%d] [XPN_SERVER] [xpn_server_dispatcher] ERROR: read operation fail\n", th.id);
-            return;
+            disconnect = 1;
+            continue;
+        }
+        if (0 == ret) {
+            // the client went away without XPN_SERVER_DISCONNECT (killed, crashed...):
+            // th.type_op is not valid, so close the connection instead of running an operation
+            debug_info("[TH_ID=%d] [XPN_SERVER] [xpn_server_dispatcher] WARN: read operation found EOF\n", th.id);
+            disconnect = 1;
+            continue;
         }
 
         debug_info("[TH_ID=%d] [XPN_SERVER] [xpn_server_dispatcher] OP '%s'; OP_ID %d\n", th.id,

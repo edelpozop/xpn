@@ -68,6 +68,7 @@ long (*real_telldir)(DIR*) = NULL;
 void (*real_seekdir)(DIR*, long) = NULL;
 struct dirent* (*real_readdir)(DIR*) = NULL;
 int (*real_closedir)(DIR*) = NULL;
+void (*real_rewinddir)(DIR*) = NULL;
 
 int (*real_mkdir)(char*, mode_t) = NULL;
 int (*real_rmdir)(char*) = NULL;
@@ -805,6 +806,19 @@ int dlsym_closedir(DIR* dirp)
     debug_info("[SYSCALL_PROXIES] [dlsym_closedir] >> End\n");
 
     return ret;
+}
+
+void dlsym_rewinddir(DIR* dirp)
+{
+    debug_info("[SYSCALL_PROXIES] [dlsym_rewinddir] >> Begin\n");
+
+    if (real_rewinddir == NULL) {
+        real_rewinddir = (void (*)(DIR*))dlsym(RTLD_NEXT, "rewinddir");
+    }
+
+    real_rewinddir(dirp);
+
+    debug_info("[SYSCALL_PROXIES] [dlsym_rewinddir] >> End\n");
 }
 
 int dlsym_rmdir(char* path)

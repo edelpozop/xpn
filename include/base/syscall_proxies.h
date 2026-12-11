@@ -83,6 +83,7 @@ int dlsym_feof(FILE* stream);
 // Directory API
 DIR* dlsym_opendir(char* dirname);
 int dlsym_closedir(DIR* dirp);
+void dlsym_rewinddir(DIR* dirp);
 
 long dlsym_telldir(DIR* dirp);
 void dlsym_seekdir(DIR* dirp, long loc);

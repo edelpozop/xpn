@@ -25,6 +25,7 @@
 
 #include "xpn_server_comm.h"
 #include "xpn_server_params.h"
+#include "base/xpn_stats.h"
 
 /* ... Functions / Funciones ......................................... */
 
@@ -90,13 +91,18 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
     debug_info("[TH_ID=%d] [XPN_SERVER_OPS] [xpn_server_do_operation] OP '%s'; OP_ID %d\n", th->id,
                xpn_server_op2string(th->type_op), th->type_op);
 
+    // statistics: every operation except the connection control ones
+    int stats_op = (th->type_op != XPN_SERVER_DISCONNECT && th->type_op != XPN_SERVER_FINALIZE);
+    uint64_t stats_t0 = stats_op ? xpn_stats_begin() : 0;
+    ret = 0;
+
     switch (th->type_op) {
             // File API
         case XPN_SERVER_OPEN_FILE:
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_open),
                                             sizeof(head.u_st_xpn_server_msg.op_open), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_open(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -104,7 +110,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_creat),
                                             sizeof(head.u_st_xpn_server_msg.op_creat), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_creat(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -112,7 +118,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_read),
                                             sizeof(head.u_st_xpn_server_msg.op_read), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_read(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -120,7 +126,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_write),
                                             sizeof(head.u_st_xpn_server_msg.op_write), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_write(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -128,7 +134,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_close),
                                             sizeof(head.u_st_xpn_server_msg.op_close), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_close(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -136,7 +142,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_rm),
                                             sizeof(head.u_st_xpn_server_msg.op_rm), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_rm(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -144,7 +150,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_rm),
                                             sizeof(head.u_st_xpn_server_msg.op_rm), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_rm_async(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -152,7 +158,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_rename),
                                             sizeof(head.u_st_xpn_server_msg.op_rename), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_rename(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -160,7 +166,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_getattr),
                                             sizeof(head.u_st_xpn_server_msg.op_getattr), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_getattr(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -168,7 +174,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_setattr),
                                             sizeof(head.u_st_xpn_server_msg.op_setattr), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_setattr(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -178,7 +184,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_mkdir),
                                             sizeof(head.u_st_xpn_server_msg.op_mkdir), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_mkdir(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -186,7 +192,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_opendir),
                                             sizeof(head.u_st_xpn_server_msg.op_opendir), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_opendir(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -194,7 +200,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_readdir),
                                             sizeof(head.u_st_xpn_server_msg.op_readdir), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_readdir(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -202,7 +208,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_closedir),
                                             sizeof(head.u_st_xpn_server_msg.op_closedir), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_closedir(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -210,7 +216,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_rewinddir),
                                             sizeof(head.u_st_xpn_server_msg.op_rewinddir), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_rewinddir(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -218,7 +224,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_rmdir),
                                             sizeof(head.u_st_xpn_server_msg.op_rmdir), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_rmdir(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -226,7 +232,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_rmdir),
                                             sizeof(head.u_st_xpn_server_msg.op_rmdir), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_rmdir_async(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -234,7 +240,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_read_mdata),
                                             sizeof(head.u_st_xpn_server_msg.op_read_mdata), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_read_mdata(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -242,7 +248,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_write_mdata),
                                             sizeof(head.u_st_xpn_server_msg.op_write_mdata), th->rank_client_id,
                                             th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_write_mdata(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -250,7 +256,7 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
             ret = xpn_server_comm_read_data(
                 server_type, th->comm, (char*)&(head.u_st_xpn_server_msg.op_write_mdata_file_size),
                 sizeof(head.u_st_xpn_server_msg.op_write_mdata_file_size), th->rank_client_id, th->tag_client_id);
-            if (ret != -1) {
+            if (ret > 0) {
                 xpn_server_op_write_mdata_file_size(th->params, th->comm, &head, th->rank_client_id, th->tag_client_id);
             }
             break;
@@ -262,6 +268,16 @@ int xpn_server_do_operation(int server_type, struct st_th* th, int* the_end)
         case XPN_SERVER_FINALIZE:
             *the_end = 1;
             break;
+    }
+
+    if (stats_op) {
+        uint64_t bytes = 0;
+        if (ret != -1 && th->type_op == XPN_SERVER_READ_FILE) {
+            bytes = (uint64_t)head.u_st_xpn_server_msg.op_read.size;
+        } else if (ret != -1 && th->type_op == XPN_SERVER_WRITE_FILE) {
+            bytes = (uint64_t)head.u_st_xpn_server_msg.op_write.size;
+        }
+        xpn_stats_end(th->type_op, stats_t0, bytes, ret == -1);
     }
 
     debug_info("[TH_ID=%d] [XPN_SERVER_OPS] [xpn_server_do_operation] << End\n", th->id);

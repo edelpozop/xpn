@@ -127,6 +127,11 @@ int d_send_receive(struct st_xpn_server_msg* pr, struct st_xpn_server_status* re
         return -1;
     }
 
+    // errno of the operation in xpn_proxy_server (as it is in libxpn)
+    if (res->ret < 0) {
+        errno = res->server_errno;
+    }
+
     return sd_server;
 }
 
@@ -184,6 +189,11 @@ int d_send_receive_rn(struct st_xpn_server_msg* pr, struct st_xpn_server_status*
         printf("[XPN_PROXY_CLIENT]\t[d_send_receive]\t%d\n", __LINE__);
         close(sd_server);
         return -1;
+    }
+
+    // errno of the operation in xpn_proxy_server (as it is in libxpn)
+    if (res->ret < 0) {
+        errno = res->server_errno;
     }
 
     return sd_server;
@@ -835,7 +845,7 @@ DIR* xpn_opendir(const char* path)
  */
 struct dirent* xpn_readdir(DIR* dirp)
 {
-    static struct dirent local_dirent;
+    struct dirent* ent = NULL;
 
     int ret2 = 0, sd = 0;
     struct st_xpn_server_msg pr;
@@ -864,6 +874,7 @@ struct dirent* xpn_readdir(DIR* dirp)
         return NULL;
     }
     if (res.ret != 0) {
+        /* end of directory (server_errno == 0) or error (server_errno != 0) */
         d_close(sd);
         errno = res.server_errno;
         return NULL;
@@ -873,6 +884,7 @@ struct dirent* xpn_readdir(DIR* dirp)
     ret2 = read_n_bytes(sd, (char*)&st_req, sizeof(struct st_xpn_server_readdir_req));
     if (ret2 < 0) {
         printf("[XPN_PROXY_CLIENT]\t[xpn_readdir]\t%d\n", __LINE__);
+        errno = EIO;
         d_close(sd);
         return NULL;
     }
@@ -882,12 +894,54 @@ struct dirent* xpn_readdir(DIR* dirp)
         d_close(sd);
         return NULL;
     }
-
-    /* return 'dirent' */
-    memcpy(&local_dirent, &st_req.ret, sizeof(struct dirent));
     d_close(sd);
 
-    return &local_dirent;
+    /* return 'dirent': as xpn_readdir in libxpn, the caller frees it */
+    ent = (struct dirent*)malloc(sizeof(struct dirent));
+    if (ent == NULL) {
+        errno = ENOMEM;
+        return NULL;
+    }
+    memcpy(ent, &st_req.ret, sizeof(struct dirent));
+
+    return ent;
+}
+
+/*
+ * Rewinds a directory on the server: the next xpn_readdir returns the first entry again.
+ * @param dirp: Pointer to DIR structure.
+ */
+void xpn_rewinddir(DIR* dirp)
+{
+    int sd = 0;
+    struct st_xpn_server_msg pr;
+    struct st_xpn_server_status res;
+
+    /* check params */
+    if (!dirp) {
+        printf("[XPN_PROXY_CLIENT]\t[xpn_rewinddir]\t%d\n", __LINE__);
+        errno = EBADF;
+        return;
+    }
+
+    /* fill request */
+    bzero(&pr, sizeof(pr));
+    bzero(&res, sizeof(res));
+
+    pr.type = XPN_SERVER_REWINDDIR_DIR;
+    pr.u_st_xpn_server_msg.op_rewinddir.dir = dirp->remote_handler;
+
+    /* send request, receive response */
+    sd = d_send_receive(&pr, &res, NULL, 0);
+    if (sd < 0) {
+        printf("[XPN_PROXY_CLIENT]\t[xpn_rewinddir]\t%d\n", __LINE__);
+        return;
+    }
+    if (res.ret != 0) {
+        errno = res.server_errno;
+    }
+
+    d_close(sd);
 }
 
 /*

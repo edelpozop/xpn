@@ -126,6 +126,7 @@ int mkdir(const char* path, mode_t mode);
 DIR* opendir(const char* dirname);
 
 struct dirent* readdir(DIR* dirp);
+void rewinddir(DIR* dirp);
 
 int closedir(DIR* dirp);
 int rmdir(const char* path);

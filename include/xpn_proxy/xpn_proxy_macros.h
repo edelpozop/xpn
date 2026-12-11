@@ -48,7 +48,10 @@
 #define PROXY_XPN_OPENDIR  xpn_opendir
 #define PROXY_XPN_CLOSEDIR xpn_closedir
 #define PROXY_XPN_READDIR  xpn_readdir
+#define PROXY_XPN_REWINDDIR xpn_rewinddir
 #define PROXY_XPN_RMDIR    xpn_rmdir
+// xpn_readdir returns a malloc'ed dirent that the caller must free
+#define PROXY_XPN_FREE_DIRENT(e) free(e)
 #else
 // Map to POSIX functions
 #define PROXY_XPN_OPEN     open
@@ -63,7 +66,10 @@
 #define PROXY_XPN_OPENDIR  opendir
 #define PROXY_XPN_CLOSEDIR closedir
 #define PROXY_XPN_READDIR  readdir
+#define PROXY_XPN_REWINDDIR rewinddir
 #define PROXY_XPN_RMDIR    rmdir
+// readdir returns a dirent owned by the DIR stream
+#define PROXY_XPN_FREE_DIRENT(e) ((void)(e))
 #endif
 
 /* ................................................................... */

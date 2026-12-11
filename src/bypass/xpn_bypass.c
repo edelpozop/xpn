@@ -247,6 +247,7 @@ int add_xpn_file_to_fdstable(int fd)
  * Dir table management
  */
 DIR** fdsdirtable = NULL;
+void** fdsdirtable_dirent = NULL;  // last dirent returned by readdir/readdir64 for each dir (owned by the bypass)
 long fdsdirtable_size = 0L;
 long fdsdirtable_first_free = 0L;
 
@@ -265,6 +266,14 @@ void fdsdirtable_realloc(void)
         fdsdirtable_size = fdsdirtable_size * 2;
         fdsdirtable = (DIR**)realloc((DIR**)fdsdirtable, fdsdirtable_size * sizeof(DIR*));
     }
+    if (NULL != fdsdirtable) {
+        void** aux = (void**)realloc(fdsdirtable_dirent, fdsdirtable_size * sizeof(void*));
+        if (NULL == aux) {
+            free(fdsdirtable);
+            fdsdirtable = NULL;
+        }
+        fdsdirtable_dirent = aux;
+    }
 
     if (NULL == fdsdirtable) {
         debug_error("[BYPASS:%s:%d] Error: out of memory\n", __FILE__, __LINE__);
@@ -277,6 +286,7 @@ void fdsdirtable_realloc(void)
 
     for (int i = old_size; i < fdsdirtable_size; ++i) {
         fdsdirtable[i] = NULL;
+        fdsdirtable_dirent[i] = NULL;
     }
 
     debug_info("[BYPASS] << After fdsdirtable_realloc....\n");
@@ -343,7 +353,7 @@ int fdsdirtable_put(DIR* dir)
         }
     }
 
-    long old_size = fdstable_size;
+    long old_size = fdsdirtable_size;
     fdsdirtable_realloc();
 
     if (fdsdirtable[old_size] == NULL) {
@@ -376,6 +386,8 @@ int fdsdirtable_remove(DIR* dir)
             dir->fd = dir->fd - PLUSXPN;
 
             fdsdirtable[i] = NULL;
+            free(fdsdirtable_dirent[i]);
+            fdsdirtable_dirent[i] = NULL;
 
             if (i < fdsdirtable_first_free) {
                 fdsdirtable_first_free = i;
@@ -392,6 +404,20 @@ int fdsdirtable_remove(DIR* dir)
     debug_info("[BYPASS] << After fdsdirtable_remove....\n");
 
     return -1;
+}
+
+// The dirent returned by readdir/readdir64 belongs to the dir stream (POSIX): it is valid until the
+// next readdir on the same stream or closedir. Keep it here and free the previous one.
+void fdsdirtable_set_dirent(DIR* dir, void* ent)
+{
+    int i = fdsdirtable_get(dir);
+    if (i < 0) {
+        free(ent);
+        return;
+    }
+
+    free(fdsdirtable_dirent[i]);
+    fdsdirtable_dirent[i] = ent;
 }
 
 DIR fdsdirtable_getfd(DIR* dir)
@@ -2214,7 +2240,13 @@ struct dirent* readdir(DIR* dirp)
         debug_info("[BYPASS]\t xpn_readdir\n");
 
         DIR aux_dirp = fdsdirtable_getfd(dirp);
+        int saved_errno = errno;
+        errno = 0;
         ret = xpn_readdir(&aux_dirp);
+        if (ret != NULL || errno == 0) {
+            errno = saved_errno;  // entry or end of directory: errno unchanged
+        }
+        fdsdirtable_set_dirent(dirp, ret);
 
         debug_info("[BYPASS]\t xpn_readdir -> %p\n", ret);
     }
@@ -2250,16 +2282,27 @@ struct dirent64* readdir64(DIR* dirp)
         debug_info("[BYPASS]\t xpn_readdir\n");
 
         DIR aux_dirp = fdsdirtable_getfd(dirp);
+        int saved_errno = errno;
+        errno = 0;
         aux = xpn_readdir(&aux_dirp);
-        if (aux != NULL) {
-            ret = (struct dirent64*)malloc(
-                sizeof(struct dirent64));  // TODO: change to static memory per dir... or where memory is free?
-            ret->d_ino = (__ino64_t)aux->d_ino;
-            ret->d_off = (__off64_t)aux->d_off;
-            ret->d_reclen = aux->d_reclen;
-            ret->d_type = aux->d_type;
-            strcpy(ret->d_name, aux->d_name);
+        if (aux != NULL || errno == 0) {
+            errno = saved_errno;  // entry or end of directory: errno unchanged
         }
+        if (aux != NULL) {
+            ret = (struct dirent64*)malloc(sizeof(struct dirent64));
+            if (ret != NULL) {
+                ret->d_ino = (__ino64_t)aux->d_ino;
+                ret->d_off = (__off64_t)aux->d_off;
+                ret->d_reclen = aux->d_reclen;
+                ret->d_type = aux->d_type;
+                strcpy(ret->d_name, aux->d_name);
+            }
+            else {
+                errno = ENOMEM;
+            }
+            free(aux);
+        }
+        fdsdirtable_set_dirent(dirp, ret);
 
         debug_info("[BYPASS]\t xpn_readdir -> %p\n", ret);
     }
@@ -2278,6 +2321,35 @@ struct dirent64* readdir64(DIR* dirp)
 }
 
 #endif
+
+void rewinddir(DIR* dirp)
+{
+    debug_info("[BYPASS] >> Begin rewinddir...\n");
+    debug_info("[BYPASS]    1) dirp %p\n", dirp);
+
+    if (fdsdirtable_get(dirp) != -1) {
+        // We must initialize expand if it has not been initialized yet.
+        xpn_adaptor_keepInit();
+
+        // It is an XPN partition, so we redirect the syscall to expand syscall
+        debug_info("[BYPASS]\t xpn_rewinddir\n");
+
+        DIR aux_dirp = fdsdirtable_getfd(dirp);
+        xpn_rewinddir(&aux_dirp);
+
+        debug_info("[BYPASS]\t xpn_rewinddir\n");
+    }
+    // Not an XPN partition. We must link with the standard library
+    else {
+        debug_info("[BYPASS]\t try to dlsym_rewinddir\n");
+
+        dlsym_rewinddir(dirp);
+
+        debug_info("[BYPASS]\t dlsym_rewinddir\n");
+    }
+
+    debug_info("[BYPASS] << After rewinddir...\n");
+}
 
 int closedir(DIR* dirp)
 {

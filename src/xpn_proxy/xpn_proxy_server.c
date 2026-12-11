@@ -157,7 +157,9 @@ int handle_petition(int arg)
     DIR* ret_od;
     struct dirent* ret_readdir;
 
-    res.ret = 0;
+    memset(&res, 0, sizeof(res));
+    memset(&req_opendir, 0, sizeof(req_opendir));
+    memset(&ret_entry, 0, sizeof(ret_entry));
     sd_client = (int)arg;
 
     ret = read_n_bytes(sd_client, &pr, sizeof(struct st_xpn_server_msg));
@@ -355,7 +357,9 @@ int handle_petition(int arg)
             ret = xpn_proxy_server_read_fullpath(sd_client, full_path, path_len, path_src);
 
             // OPENDIR
+            errno = 0;
             ret_od = PROXY_XPN_OPENDIR(full_path);
+            res.ret = (ret_od == NULL) ? -1 : 0;
             res.server_errno = errno;
 
             // send status
@@ -363,7 +367,7 @@ int handle_petition(int arg)
 
             // send struct opendir
             if (res.ret == 0) {
-                req_opendir.status.ret = (ret_od == NULL) ? -1 : 0;
+                req_opendir.status.ret = 0;
                 req_opendir.dir = ret_od;
                 req_opendir.fd = ret_od->fd;
                 req_opendir.status.server_errno = res.server_errno;
@@ -383,7 +387,8 @@ int handle_petition(int arg)
 
         case XPN_SERVER_READDIR_DIR:  // READDIR
 
-            // READDIR
+            // READDIR (errno == 0 at the end of the directory, != 0 on error)
+            errno = 0;
             ret_readdir = PROXY_XPN_READDIR(pr.u_st_xpn_server_msg.op_readdir.dir);
             if (ret_readdir != NULL) {
                 ret_entry.end = 1;
@@ -404,9 +409,22 @@ int handle_petition(int arg)
                 ret_entry.status.ret = res.ret;
                 ret_entry.status.server_errno = res.server_errno;
                 ret_entry.ret = *ret_readdir;
+                PROXY_XPN_FREE_DIRENT(ret_readdir);
 
                 write_n_bytes(sd_client, (char*)&ret_entry, sizeof(struct st_xpn_server_readdir_req));
             }
+            break;
+
+        case XPN_SERVER_REWINDDIR_DIR:  // REWINDDIR
+
+            // REWINDDIR
+            errno = 0;
+            PROXY_XPN_REWINDDIR(pr.u_st_xpn_server_msg.op_rewinddir.dir);
+            res.server_errno = errno;
+            res.ret = (errno == 0) ? 0 : -1;
+
+            // send status
+            ret = write_n_bytes(sd_client, (char*)&res, sizeof(struct st_xpn_server_status));
             break;
 
         case XPN_SERVER_RMDIR_DIR:  // RMDIR
